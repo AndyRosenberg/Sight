@@ -1,0 +1,353 @@
+# File Format
+
+## Principles
+
+- **A folder is a subject; a file is a concern.** A feature folder holds metadata, map, layout, and story as separate files. A node folder holds facts and narrative separately.
+- **Data is TOML. Prose is Markdown.** Never mix them with frontmatter.
+- **The tree is the index.** No registry file, no database. The loader walks `.sight/` and builds the index in memory.
+- **IDs are stable and path-shaped.** A node id `core.workspace-loader` lives at `nodes/core/workspace-loader/`.
+- **Anchors are the only link to code.** Identity is `path#kind:Symbol`. Line ranges are advisory.
+
+## The concerns
+
+| Concern | File | Answers |
+|---|---|---|
+| Mapping | `node.toml` anchors, `feature.toml` refs | Where does this live in code? |
+| Feature | `feature.toml` | What change are we looking at? |
+| Diagram | `map.toml`, `layout.toml` | What is connected, and where is it drawn? |
+| View | `views/*.toml` | Which projection is open? |
+| Decision | `decisions/*.toml` | What choice is open, and why? |
+| Narrative | `story.md`, `beats/*.md` | Why is it shaped this way? |
+
+## Tree
+
+```text
+.sight/
+├── workspace.toml
+├── nodes/
+│   └── core/
+│       ├── map.toml            # optional: durable domain map
+│       ├── layout.toml         # optional: durable domain layout
+│       └── workspace-loader/
+│           ├── node.toml
+│           └── story.md
+└── features/
+    └── bootstrap/
+        ├── feature.toml
+        ├── map.toml
+        ├── layout.toml
+        ├── story.md
+        ├── beats/
+        │   ├── 01-the-problem.md
+        │   └── 02-the-loader.md
+        ├── views/
+        │   └── flow.toml
+        └── decisions/
+            └── 0001-flow-direction.toml
+```
+
+A node folder may be nested arbitrarily deep. Its id is the dot-joined path under `nodes/`, with hyphens preserved.
+
+## `workspace.toml`
+
+```toml
+schema = 1
+name = "Sight"
+
+[code]
+roots = ["crates", "src", "src-tauri"]
+ignore = ["target", "node_modules", "dist", ".sight"]
+
+[narrative]
+max_words_node = 250
+max_words_beat = 300
+max_words_feature = 600
+
+[coverage]
+min = 0.90
+
+[vocabulary]
+edge_kinds = ["owns", "calls", "triggers", "gates", "parameterizes"]
+ignored_env = ["CI", "HOME"]   # names the env-var coverage check skips
+
+# Optional. Compose stays disabled when absent.
+[agent]
+command = "pi"
+args = ["-p"]
+stdin = "brief"
+```
+
+- `schema` is required and gates migrations.
+- `code.roots` bounds anchor resolution and coverage scans.
+- `narrative` budgets are hard caps enforced by `sight check`.
+- `vocabulary.edge_kinds` is the allowlist for every map. `vocabulary.ignored_env` lists environment variables the coverage check does not require a `config` node for.
+- `agent` is only read after the user approves the command for this workspace.
+
+## `node.toml`
+
+```toml
+schema = 1
+id = "core.workspace-loader"
+kind = "module"
+title = "Workspace loader"
+summary = "Reads .sight into an index and reports what is broken."
+tags = ["core", "io"]
+
+[[anchors]]
+path = "crates/sight-core/src/workspace.rs"
+symbol = "Workspace::load"
+lines = [42, 118]
+```
+
+- `kind`: `domain`, `module`, `class`, `function`, `type`, `variable`, `constant`, `field`, `job`, `script`, `service`, `config`, `secret`, or `flag`. See [the runtime surface](actors.md) for the six non-code kinds.
+- `summary`: one factual sentence. The narrative belongs in `story.md`.
+- `anchors`: at least one for every kind except `domain`. A domain is a grouping, not an artifact, so its evidence is its children and its `map.toml`; pointing it at one file would claim the domain is that file. A domain may still carry anchors when it also names a document. A `service` may anchor at the config that names it instead of at a client module.
+- `symbol` is preferred. Without it, the anchor is file-level.
+- `symbol` may be a plain name or a typed selector: `path#kind:Symbol`. Canonical examples: `src/models/user.rb#method:User.save`, `src/models/user.rb#field:User.email`, `src/models/user.rb#constant:User.MAX_LOGIN_ATTEMPTS`.
+- `kind` in the anchor is one of `class`, `function`, `method`, `type`, `variable`, `constant`, `field`, `module`, `decl`. Without it, the resolver returns the best match and reports ambiguity if there are several.
+- `decl:` names a key declared inside a file rather than a symbol: `path#decl:DATABASE_URL`. It is the anchor for `config`, `secret`, `flag`, and for the schedule block of a `job`. Each format has one rule for finding the key; an unknown format returns `unsupported`, never a guess.
+- `Workspace::load` is accepted and normalized to `method:Workspace.load`. New anchors should use the typed form.
+- Local variables are allowed but unstable. Prefer fields, constants, and globals for durable nodes.
+- `lines` is a hint for the code viewer; it is never used for identity.
+- `planned = true` marks an anchor whose code does not exist yet. A missing planned anchor is info, not an error. Remove the flag when the file lands.
+
+A variable or constant is a node when the change depends on it:
+
+```toml
+schema = 1
+id = "domain.user.max-attempts"
+kind = "constant"
+title = "Maximum login attempts"
+summary = "Caps failed logins before a lockout."
+tags = ["auth", "limit"]
+
+[[anchors]]
+path = "src/models/user.rb"
+symbol = "constant:User.MAX_LOGIN_ATTEMPTS"
+```
+
+The story for a variable explains the invariant, the unit, or the reason for the value. It does not restate the literal.
+
+A node's story is `story.md` beside it:
+
+```text
+nodes/core/workspace-loader/story.md
+```
+
+## `feature.toml`
+
+```toml
+schema = 1
+id = "bootstrap"
+kind = "feature"              # feature | bug | refactor | spike | docs
+title = "Bootstrap the format and validator"
+objective = "Make .sight load, validate, and fail with useful diagnostics."
+status = "in_progress"        # draft | in_progress | review | merged | archived
+created = 2026-11-29
+branch = "sight/bootstrap"
+base = "main"
+head = "HEAD"
+
+[[anchors]]
+path = "crates/sight-core/src/workspace.rs"
+```
+
+- `kind` is chosen by the agent. A bug is not a second-class feature; it has the same map and story obligations.
+- `objective` is one sentence. The full arc belongs in `story.md`.
+- `base` and `head` are git refs used for diff and coverage. They may be omitted for a design-only feature.
+- Feature-level anchors cover files that are part of the change but do not belong to a node.
+
+## `map.toml`
+
+The semantic graph. It references nodes by id; it never defines them.
+
+```toml
+schema = 1
+
+[[nodes]]
+id = "core.workspace-loader"
+state = "changed"             # added | changed | removed | unchanged
+beat = "02-the-loader"
+
+[[nodes]]
+id = "core.schema"
+state = "unchanged"
+
+[[edges]]
+from = "core.workspace-loader"
+to = "core.schema"
+kind = "reads"
+state = "changed"
+label = "validates on load"
+```
+
+- Every referenced node must exist under `nodes/`.
+- `state` describes the feature's relationship to the node or edge, not the node's permanent state.
+- `beat` optionally points at a file stem under `beats/`.
+- `label` is a short edge caption, at most 80 characters. Longer explanation belongs in the story.
+- Default edge kinds: `owns`, `calls`, `reads`, `writes`, `emits`, `listens`, `depends_on`, `implements`, `renders`, `guards`. A workspace may extend the list.
+
+## Domain maps
+
+A domain node may own a durable map of its children at `nodes/<domain>/map.toml`. It uses the same schema as a feature map, minus `state` and `beat`.
+
+```toml
+schema = 1
+
+[[nodes]]
+id = "shell.app"
+
+[[nodes]]
+id = "shell.windows"
+
+[[edges]]
+from = "shell.app"
+to = "shell.windows"
+kind = "owns"
+```
+
+- The feature map is the **change lens**. The domain map is the **durable lens**.
+- A domain map may reference any node, but a node outside the domain is a warning: it is probably an edge, not a member.
+- Domain maps make the architecture navigable without a feature open.
+
+## `layout.toml`
+
+Presentation only. If a node has no position, ELK computes one. Feature and domain maps may each have a layout file beside them.
+
+```toml
+schema = 1
+
+[nodes."core.workspace-loader"]
+x = 420
+y = 160
+
+[nodes."core.schema"]
+x = 160
+y = 160
+```
+
+Layout never affects validation or meaning. Deleting it must only change the picture.
+
+## `views/`
+
+A view is an optional projection of the feature or node. v1 ships `flow` (visual), `prose` (narrative), and `source` (code) as defaults; a file is only needed to add or override a view.
+
+```toml
+schema = 1
+id = "flow"
+layer = "visual"          # visual | narrative | code
+type = "flow"             # registered view type
+title = "Flow"
+source = "map.toml"
+options = { direction = "LR", group_by = "domain" }
+```
+
+- `id` is unique within the feature or node.
+- `source` must exist and be compatible with the type. It is relative to the folder that contains `views/`.
+- An unknown `type` is a warning and falls back to the default for its layer.
+- `layout.toml` belongs to the `flow` view; views that do not need positions ignore it.
+- See [views](views.md) for the visual and narrative types.
+
+## `decisions/`
+
+A decision is a file the agent opens and the human closes.
+
+```toml
+schema = 1
+id = "0001-flow-direction"
+title = "Which direction should the flow run?"
+question = "Left-to-right reads like a pipeline. Top-to-bottom reads like a hierarchy. Which fits this map?"
+status = "open"              # open | decided | rejected
+blocking = true
+created = 2026-11-29
+
+[[options]]
+id = "lr"
+label = "Left to right"
+consequence = "Reads as a pipeline; wider than tall."
+
+[[options]]
+id = "tb"
+label = "Top to bottom"
+consequence = "Reads as a hierarchy; taller than wide."
+
+chosen = ""
+rationale = ""
+```
+
+- The agent writes `question`, `options`, and `consequence`.
+- The human writes `chosen`, `rationale`, `status`, and `decided`.
+- A blocking decision is visible on the affected node in the visual layer.
+- Decisions are durable. They stay in the feature folder after merge.
+- See [live mode](live.md) for the event that opens and closes them.
+
+## Stories and beats
+
+- `story.md` on a node: the durable story of that node.
+- `story.md` on a feature: the arc of the change.
+- `beats/*.md`: optional close-ups in the feature walkthrough. Pure prose, ordered by filename. A map node points at a beat with `beat = "<file stem>"`.
+
+Inline links use `[[node.id]]` or `[[feature.id]]` and are validated. They are the only markup beyond ordinary Markdown.
+
+## Validation
+
+Errors fail `sight check`. Warnings fail only with `--strict` (used in CI).
+
+**Errors**
+- Missing or unknown `schema`.
+- Duplicate node or feature id.
+- Node id does not match its folder path.
+- Anchor path missing or outside `code.roots` (unless `planned = true`).
+- Map references an unknown node.
+- Unknown edge kind.
+- Unknown feature `kind`.
+- Unknown anchor `kind`.
+- A `job`, `script`, `service`, `config`, `secret`, or `flag` node is missing a required fact.
+- A `secret` node anchors at a file that is not a template or a schema.
+- A feature adds a runtime or declared node and its story does not link it.
+- Unknown decision `status`.
+- Layout references a node absent from the map.
+- Broken `[[link]]`.
+- Story exceeds its hard word budget.
+- Story contains a banned phrase.
+
+**Warnings**
+- Code-backed node has no story.
+- Anchor symbol not found in the file (unless `planned = true`).
+- Orphan node: not reachable from any feature or domain map.
+- Domain map contains a node outside that domain. Edges may cross domains; nodes may not.
+- Feature has no `objective` while status is `in_progress` or later.
+- Feature has no story while status is `review` or later.
+- Feature has a blocking decision still open while status is `review` or later.
+- View `type` is unknown; the default for its layer is used.
+- Decision has fewer than two options.
+- Decision is `decided` without `chosen`.
+- Changed file has no anchor in the feature (coverage).
+- Story is stale: last commit touching the anchor is newer than the last commit touching the story.
+- Em-dash density or a paragraph over 120 words.
+- A changed file reads an env var with no `config` node (unless the name is in `[vocabulary] ignored_env`).
+- A `flag` `remove_by` is in the past.
+- A `script` with `run_once = true` ran more than 90 days ago.
+- A `job` has no `on_failure`.
+
+## Coverage
+
+For a feature with `base` and `head`, `sight check --coverage` runs:
+
+```text
+git diff --name-status base...head
+```
+
+A changed file is covered if any node in the feature map anchors it, or if it appears in `feature.toml` anchors. Uncovered files are warnings. The ratio is checked against `coverage.min`.
+
+Coverage is the honest measure of whether the narrative describes the change.
+
+## Versioning
+
+`schema = 1` everywhere. A future migration is a separate command (`sight migrate`) that rewrites files in place and is reviewed like code. The app refuses to write a newer schema than it understands.
+
+## Anchor kinds
+
+The kind in an anchor is language-neutral, and the list is closed: `class`, `function`, `method`, `type`, `variable`, `constant`, `field`, `module`, `decl`. A Rust `struct` is a `type`, a Rust `fn` is a `function`, a Ruby `def` inside a class is a `method`. The kind describes what the reader is being pointed at, not how the language spells it.
+
+`decl` is the escape hatch for a language whose construct has no neutral name, and it is also what a runtime anchor uses. It is not a synonym for "I did not want to decide": a node that uses `decl` for something that is plainly a function is a node that will not survive the first refactor.

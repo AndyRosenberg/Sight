@@ -1,0 +1,10 @@
+schema = 1
+id = "core.load"
+kind = "module"
+title = "Loader"
+summary = "Turns a folder of TOML into a model, or into complaints."
+tags = ["load", "toml"]
+
+[[anchors]]
+path = "crates/sight-core/src/load.rs"
+symbol = "function:load"

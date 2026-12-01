@@ -1,0 +1,6 @@
+schema = 1
+id = "agent"
+kind = "domain"
+title = "Agent"
+summary = "Bridges a configured agent process, bounded context, and reviewable patches."
+tags = ["domain", "agent", "copilot"]

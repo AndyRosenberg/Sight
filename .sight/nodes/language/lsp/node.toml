@@ -1,0 +1,11 @@
+schema = 1
+id = "language.lsp"
+kind = "module"
+title = "LSP bridge"
+summary = "Spawns trusted language servers and translates JSON-RPC into editor results."
+tags = ["language", "lsp", "process"]
+
+[[anchors]]
+path = "src-tauri/src/lsp.rs"
+symbol = "class:LspManager"
+planned = true

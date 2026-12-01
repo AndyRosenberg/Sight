@@ -1,0 +1,483 @@
+//! The parsed bundle. Strings and TOML, exactly as they came off disk.
+//!
+//! This layer answers "what does the bundle say". It does not answer
+//! "what is on screen" — that is the index and the slice. Keeping the
+//! two apart is what lets the index be columnar and the slice be cheap.
+
+use std::fmt;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// A node kind. The first nine describe code, the last six describe
+/// things that reach the system without a caller. See docs/actors.md.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKind {
+    Domain,
+    Module,
+    Class,
+    Function,
+    Method,
+    Type,
+    Variable,
+    Constant,
+    Field,
+    Job,
+    Script,
+    Service,
+    Config,
+    Secret,
+    Flag,
+}
+
+impl NodeKind {
+    pub const ALL: [NodeKind; 15] = [
+        NodeKind::Domain,
+        NodeKind::Module,
+        NodeKind::Class,
+        NodeKind::Function,
+        NodeKind::Method,
+        NodeKind::Type,
+        NodeKind::Variable,
+        NodeKind::Constant,
+        NodeKind::Field,
+        NodeKind::Job,
+        NodeKind::Script,
+        NodeKind::Service,
+        NodeKind::Config,
+        NodeKind::Secret,
+        NodeKind::Flag,
+    ];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "domain" => NodeKind::Domain,
+            "module" => NodeKind::Module,
+            "class" => NodeKind::Class,
+            "function" => NodeKind::Function,
+            "method" => NodeKind::Method,
+            "type" => NodeKind::Type,
+            "variable" => NodeKind::Variable,
+            "constant" => NodeKind::Constant,
+            "field" => NodeKind::Field,
+            "job" => NodeKind::Job,
+            "script" => NodeKind::Script,
+            "service" => NodeKind::Service,
+            "config" => NodeKind::Config,
+            "secret" => NodeKind::Secret,
+            "flag" => NodeKind::Flag,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NodeKind::Domain => "domain",
+            NodeKind::Module => "module",
+            NodeKind::Class => "class",
+            NodeKind::Function => "function",
+            NodeKind::Method => "method",
+            NodeKind::Type => "type",
+            NodeKind::Variable => "variable",
+            NodeKind::Constant => "constant",
+            NodeKind::Field => "field",
+            NodeKind::Job => "job",
+            NodeKind::Script => "script",
+            NodeKind::Service => "service",
+            NodeKind::Config => "config",
+            NodeKind::Secret => "secret",
+            NodeKind::Flag => "flag",
+        }
+    }
+
+    /// Stable small integer, for the columnar index and for sort order.
+    pub fn code(self) -> u8 {
+        match self {
+            NodeKind::Domain => 0,
+            NodeKind::Module => 1,
+            NodeKind::Class => 2,
+            NodeKind::Function => 3,
+            NodeKind::Method => 4,
+            NodeKind::Type => 5,
+            NodeKind::Variable => 6,
+            NodeKind::Constant => 7,
+            NodeKind::Field => 8,
+            NodeKind::Job => 9,
+            NodeKind::Script => 10,
+            NodeKind::Service => 11,
+            NodeKind::Config => 12,
+            NodeKind::Secret => 13,
+            NodeKind::Flag => 14,
+        }
+    }
+
+    /// The runtime surface is drawn above and below code, never inside it.
+    /// Band is a function of kind, so it never needs configuring.
+    pub fn band(self) -> Band {
+        match self {
+            NodeKind::Job | NodeKind::Script => Band::Runtime,
+            NodeKind::Service => Band::Service,
+            _ => Band::Code,
+        }
+    }
+
+    /// Declared kinds are badges on what they affect, not boxes in the flow.
+    pub fn is_declared(self) -> bool {
+        matches!(self, NodeKind::Config | NodeKind::Secret | NodeKind::Flag)
+    }
+
+    /// Rank used when a view has to pick "the top N". Runtime kinds first,
+    /// because they are the ones a diff hides.
+    pub fn rank(self) -> u8 {
+        match self {
+            NodeKind::Job => 0,
+            NodeKind::Flag => 1,
+            NodeKind::Secret => 2,
+            NodeKind::Config => 3,
+            NodeKind::Script => 4,
+            NodeKind::Service => 5,
+            NodeKind::Domain => 6,
+            NodeKind::Module => 7,
+            NodeKind::Class => 8,
+            NodeKind::Function => 9,
+            NodeKind::Method => 10,
+            NodeKind::Type => 11,
+            NodeKind::Constant => 12,
+            NodeKind::Variable => 13,
+            NodeKind::Field => 14,
+        }
+    }
+}
+
+impl fmt::Display for NodeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Band {
+    Runtime,
+    Code,
+    Service,
+}
+
+/// A feature's relationship to a node or edge. Not the node's own state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Added,
+    Changed,
+    Removed,
+    #[default]
+    Unchanged,
+}
+
+impl State {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "added" => State::Added,
+            "changed" => State::Changed,
+            "removed" => State::Removed,
+            "unchanged" => State::Unchanged,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            State::Added => "added",
+            State::Changed => "changed",
+            State::Removed => "removed",
+            State::Unchanged => "unchanged",
+        }
+    }
+
+    pub fn code(self) -> u8 {
+        match self {
+            State::Added => 0,
+            State::Changed => 1,
+            State::Removed => 2,
+            State::Unchanged => 3,
+        }
+    }
+}
+
+/// One anchor: a file, and optionally a symbol inside it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Anchor {
+    pub path: PathBuf,
+    /// `Symbol`, `kind:Symbol`, or `decl:KEY`.
+    pub symbol: Option<String>,
+    pub lines: Option<[u32; 2]>,
+    /// The code does not exist yet. A missing planned anchor is info.
+    pub planned: bool,
+}
+
+impl Anchor {
+    /// The typed selector, split into (kind, name) when it has one.
+    pub fn selector(&self) -> Option<(Option<&str>, &str)> {
+        let raw = self.symbol.as_deref()?;
+        match raw.split_once(':') {
+            Some((kind, name)) => Some((Some(kind), name)),
+            None => Some((None, raw)),
+        }
+    }
+
+    pub fn is_decl(&self) -> bool {
+        matches!(self.selector(), Some((Some("decl"), _)))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Node {
+    pub id: String,
+    pub kind: NodeKind,
+    pub title: String,
+    pub summary: String,
+    pub tags: Vec<String>,
+    pub anchors: Vec<Anchor>,
+    /// Kind-specific required facts, kept untyped here. The check reads them.
+    pub facts: toml::Table,
+    /// Folder that holds this node, relative to the bundle root.
+    pub dir: PathBuf,
+    /// Segments in the id. `editor.buffer` is depth 2.
+    pub depth: u8,
+    /// Longest prefix that is itself a node, if any.
+    pub parent: Option<String>,
+    pub has_story: bool,
+    /// A domain's durable map of its children. Feature maps live on Feature.
+    #[serde(default)]
+    pub map: Option<MapGraph>,
+    #[serde(default)]
+    pub layout: Layout,
+}
+
+impl Node {
+    pub fn segments(&self) -> Vec<&str> {
+        self.id.split('.').collect()
+    }
+
+    /// The ancestor at `level`, or `None` when the node is shallower.
+    pub fn ancestor_at(&self, level: u8) -> Option<String> {
+        if self.depth < level {
+            return None;
+        }
+        let segs = self.segments();
+        Some(segs[..level as usize].join("."))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeatureKind {
+    Feature,
+    Bug,
+    Refactor,
+    Spike,
+    Docs,
+}
+
+impl FeatureKind {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "feature" => FeatureKind::Feature,
+            "bug" => FeatureKind::Bug,
+            "refactor" => FeatureKind::Refactor,
+            "spike" => FeatureKind::Spike,
+            "docs" => FeatureKind::Docs,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FeatureKind::Feature => "feature",
+            FeatureKind::Bug => "bug",
+            FeatureKind::Refactor => "refactor",
+            FeatureKind::Spike => "spike",
+            FeatureKind::Docs => "docs",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Feature {
+    pub id: String,
+    pub kind: FeatureKind,
+    pub title: String,
+    pub objective: String,
+    pub status: String,
+    pub dir: PathBuf,
+    pub map: Option<MapGraph>,
+    pub layout: Layout,
+    pub has_story: bool,
+    pub beats: Vec<String>,
+    pub views: Vec<ViewFile>,
+    pub decisions: Vec<Decision>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MapGraph {
+    pub nodes: Vec<MapNode>,
+    pub edges: Vec<Edge>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MapNode {
+    pub id: String,
+    pub state: State,
+    pub beat: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Edge {
+    pub from: String,
+    pub to: String,
+    pub kind: String,
+    pub state: State,
+    pub label: Option<String>,
+}
+
+/// Positions are presentation only. Deleting a layout changes the picture
+/// and nothing else, so this is deliberately dumb.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Layout {
+    pub nodes: Vec<LayoutNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayoutNode {
+    pub id: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViewFile {
+    pub id: String,
+    pub layer: String,
+    pub ty: String,
+    pub title: String,
+    pub source: String,
+    pub options: toml::Table,
+    pub filter: Option<toml::Table>,
+    pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Decision {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub chosen: Option<String>,
+    pub options: Vec<String>,
+    pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Diagnostic {
+    pub severity: Severity,
+    /// Machine-readable code, e.g. `node.kind`.
+    pub code: &'static str,
+    /// Bundle-relative file the problem is in, when there is one.
+    pub file: Option<PathBuf>,
+    pub message: String,
+}
+
+impl Diagnostic {
+    pub fn error(code: &'static str, file: Option<PathBuf>, message: impl Into<String>) -> Self {
+        Diagnostic {
+            severity: Severity::Error,
+            code,
+            file,
+            message: message.into(),
+        }
+    }
+
+    pub fn warning(code: &'static str, file: Option<PathBuf>, message: impl Into<String>) -> Self {
+        Diagnostic {
+            severity: Severity::Warning,
+            code,
+            file,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Vocabulary {
+    pub edge_kinds: Vec<String>,
+    pub ignored_env: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Budgets {
+    pub max_words_node: u32,
+    pub max_words_beat: u32,
+    pub max_words_feature: u32,
+    pub min_coverage: f32,
+}
+
+impl Budgets {
+    /// Defaults live here so the loader and the check cannot disagree.
+    pub const NODE_WORDS: u32 = 250;
+    pub const BEAT_WORDS: u32 = 300;
+    pub const FEATURE_WORDS: u32 = 600;
+    pub const COVERAGE: f32 = 0.90;
+}
+
+impl Default for Budgets {
+    fn default() -> Self {
+        Budgets {
+            max_words_node: Budgets::NODE_WORDS,
+            max_words_beat: Budgets::BEAT_WORDS,
+            max_words_feature: Budgets::FEATURE_WORDS,
+            min_coverage: Budgets::COVERAGE,
+        }
+    }
+}
+
+/// Everything the bundle says, plus what went wrong reading it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Workspace {
+    /// The `.sight` directory.
+    pub root: PathBuf,
+    /// The repository root, i.e. `root.parent()`.
+    pub repo: PathBuf,
+    pub name: String,
+    pub schema: u32,
+    pub roots: Vec<String>,
+    pub ignore: Vec<String>,
+    pub budgets: Budgets,
+    pub vocabulary: Vocabulary,
+    pub nodes: Vec<Node>,
+    pub features: Vec<Feature>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Workspace {
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+
+    pub fn feature(&self, id: &str) -> Option<&Feature> {
+        self.features.iter().find(|f| f.id == id)
+    }
+
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics.iter().any(|d| d.severity == Severity::Error)
+    }
+}

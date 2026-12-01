@@ -1,0 +1,7 @@
+schema = 1
+id = "000-base-editor"
+kind = "feature"
+title = "The base editor"
+objective = "Open a folder, edit code with language support, and read the map and story beside it."
+status = "draft"
+created = 2026-11-29

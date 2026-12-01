@@ -1,0 +1,14 @@
+schema = 1
+id = "core.model"
+kind = "module"
+title = "Model"
+summary = "The shapes a bundle can take, in Rust types."
+tags = ["model", "types"]
+
+[[anchors]]
+path = "crates/sight-core/src/model.rs"
+symbol = "type:Node"
+
+[[anchors]]
+path = "crates/sight-core/src/model.rs"
+symbol = "type:Anchor"

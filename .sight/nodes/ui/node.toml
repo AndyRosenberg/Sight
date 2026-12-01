@@ -1,0 +1,6 @@
+schema = 1
+id = "ui"
+kind = "domain"
+title = "UI"
+summary = "Theme tokens, pane layout, and the small component vocabulary used everywhere."
+tags = ["domain", "design", "components"]

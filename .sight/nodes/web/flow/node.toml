@@ -1,0 +1,10 @@
+schema = 1
+id = "web.flow"
+kind = "module"
+title = "Flow"
+summary = "Boxes, hulls, and edges on a canvas."
+tags = ["flow", "svg"]
+
+[[anchors]]
+path = "src/lib/views/Flow.svelte"
+symbol = "constant:isDoor"

@@ -1,0 +1,11 @@
+schema = 1
+id = "workspace.folder"
+kind = "module"
+title = "Folder boundary"
+summary = "Opens a root, requires .sight/workspace.toml, and applies ignore rules."
+tags = ["workspace", "trust", "ignore"]
+
+[[anchors]]
+path = "crates/sight-core/src/workspace.rs"
+symbol = "method:Workspace.load"
+planned = true

@@ -1,0 +1,14 @@
+schema = 1
+id = "core.level"
+kind = "module"
+title = "Levels"
+summary = "Coarsening by id depth, and the density report."
+tags = ["level", "budget"]
+
+[[anchors]]
+path = "crates/sight-core/src/level.rs"
+symbol = "function:coarsen"
+
+[[anchors]]
+path = "crates/sight-core/src/level.rs"
+symbol = "constant:MAX_NODES"

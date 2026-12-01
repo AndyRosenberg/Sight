@@ -1,0 +1,11 @@
+schema = 1
+
+[[nodes]]
+id = "ops.check"
+state = "added"
+
+[[edges]]
+from = "ops.check"
+to = "core.check"
+kind = "triggers"
+state = "added"

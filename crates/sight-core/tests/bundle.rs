@@ -1,0 +1,261 @@
+//! Fixture bundles, built on disk, read the way the app reads them.
+//!
+//! These are the rules the format promises, written as files rather than
+//! as structs, because the thing being tested is whether a folder of text
+//! produces the map we say it does. A test that builds a `Workspace` in
+//! memory would pass while the loader was broken.
+
+use std::path::{Path, PathBuf};
+
+use sight_core::api;
+use sight_core::model::Severity;
+
+/// A bundle in a fresh folder, removed when the test ends.
+struct Fixture {
+    dir: PathBuf,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Fixture {
+        let dir = std::env::temp_dir().join(format!("sight-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".sight/nodes")).unwrap();
+        std::fs::write(
+            dir.join(".sight/workspace.toml"),
+            "schema = 1\nname = \"fixture\"\n\n[code]\nroots = [\"src\"]\n\n[vocabulary]\nedge_kinds = [\"calls\", \"reads\", \"writes\", \"feeds\"]\n",
+        )
+        .unwrap();
+        Fixture { dir }
+    }
+
+    fn repo(&self) -> &Path {
+        &self.dir
+    }
+
+    /// One node: a folder with a `node.toml` and a story that passes lint.
+    fn node(&self, id: &str, kind: &str, anchor: Option<&str>) -> &Self {
+        let dir = self.dir.join(".sight/nodes").join(id.replace('.', "/"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut toml = format!(
+            "schema = 1\nid = \"{id}\"\nkind = \"{kind}\"\ntitle = \"{}\"\nsummary = \"A subject.\"\n",
+            id.replace('.', " ")
+        );
+        if let Some(path) = anchor {
+            toml.push_str(&format!("\n[[anchors]]\npath = \"{path}\"\n"));
+        }
+        std::fs::write(dir.join("node.toml"), toml).unwrap();
+        std::fs::write(
+            dir.join("story.md"),
+            "This part exists because a smaller version could not say what it does.\n",
+        )
+        .unwrap();
+        self
+    }
+
+    fn file(&self, path: &str) -> &Self {
+        let full = self.dir.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, "// fixture\n").unwrap();
+        self
+    }
+
+    fn story(&self, id: &str, text: &str) -> &Self {
+        let dir = self.dir.join(".sight/nodes").join(id.replace('.', "/"));
+        std::fs::write(dir.join("story.md"), text).unwrap();
+        self
+    }
+
+    fn map(&self, domain: &str, body: &str) -> &Self {
+        let dir = self.dir.join(".sight/nodes").join(domain);
+        std::fs::write(dir.join("map.toml"), format!("schema = 1\n{body}")).unwrap();
+        self
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn codes(fixture: &Fixture) -> Vec<(Severity, &'static str)> {
+    sight_core::open(fixture.repo())
+        .unwrap()
+        .diagnostics
+        .into_iter()
+        .map(|d| (d.severity, d.code))
+        .collect()
+}
+
+fn has(fixture: &Fixture, severity: Severity, code: &str) -> bool {
+    codes(fixture).iter().any(|(s, c)| *s == severity && *c == code)
+}
+
+#[test]
+fn a_clean_bundle_has_nothing_to_say() {
+    let f = Fixture::new("clean");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"));
+
+    assert_eq!(codes(&f), vec![]);
+}
+
+#[test]
+fn a_domain_needs_no_anchor_but_a_module_does() {
+    let f = Fixture::new("anchors");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", None);
+
+    assert!(has(&f, Severity::Error, "anchor.missing"));
+}
+
+#[test]
+fn an_anchor_to_a_file_that_is_not_there_is_an_error() {
+    let f = Fixture::new("missing-anchor");
+    f.node("a", "domain", None)
+        .node("a.one", "module", Some("src/gone.rs"));
+
+    assert!(has(&f, Severity::Error, "anchor.path"));
+}
+
+#[test]
+fn a_planned_anchor_that_now_resolves_is_a_warning() {
+    let f = Fixture::new("built");
+    f.file("src/a.rs").node("a", "domain", None);
+    let dir = f.repo().join(".sight/nodes/a/one");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("node.toml"),
+        "schema = 1\nid = \"a.one\"\nkind = \"module\"\ntitle = \"One\"\nsummary = \"A subject.\"\n\n[[anchors]]\npath = \"src/a.rs\"\nplanned = true\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("story.md"), "A short reason.\n").unwrap();
+
+    assert!(has(&f, Severity::Warning, "anchor.built"));
+}
+
+#[test]
+fn a_map_edge_to_a_node_that_does_not_exist_is_an_error() {
+    let f = Fixture::new("edge");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"))
+        .map("a", "\n[[nodes]]\nid = \"a.one\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\n");
+
+    assert!(has(&f, Severity::Error, "map.edge.unknown"));
+}
+
+#[test]
+fn an_edge_kind_outside_the_vocabulary_is_an_error() {
+    let f = Fixture::new("kind");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"))
+        .node("a.two", "module", Some("src/a.rs"))
+        .map("a", "\n[[nodes]]\nid = \"a.one\"\n\n[[nodes]]\nid = \"a.two\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"vibes\"\n");
+
+    assert!(has(&f, Severity::Error, "map.edge.kind"));
+}
+
+#[test]
+fn a_banned_phrase_is_an_error_not_a_suggestion() {
+    let f = Fixture::new("prose");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"));
+    f.story("a.one", "This module is responsible for keeping the buffer honest.\n");
+
+    assert!(has(&f, Severity::Error, "prose.banned"));
+}
+
+#[test]
+fn a_story_over_budget_is_an_error() {
+    let f = Fixture::new("budget");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"));
+    let long = "word ".repeat(400);
+    f.story("a.one", &long);
+
+    assert!(has(&f, Severity::Error, "prose.budget"));
+}
+
+#[test]
+fn levels_coarsen_by_id_depth_and_keep_every_node() {
+    let f = Fixture::new("levels");
+    f.file("src/a.rs");
+    for domain in ["a", "b"] {
+        f.node(domain, "domain", None);
+        for module in ["one", "two"] {
+            f.node(&format!("{domain}.{module}"), "module", Some("src/a.rs"));
+        }
+    }
+
+    let rows = api::levels(f.repo()).unwrap();
+    assert_eq!(rows.len(), 2, "two depths, two levels");
+    assert_eq!(rows[0].level, 1);
+    assert_eq!(rows[0].nodes, 2);
+    assert_eq!(rows[1].level, 2);
+    // A level shows everything down to that depth, so the two domains are
+    // still drawn inside level 2 rather than replaced by their children.
+    assert_eq!(rows[1].nodes, 6);
+    assert!(rows[0].default, "the first level is the default");
+}
+
+#[test]
+fn a_slice_puts_children_inside_their_parent() {
+    let f = Fixture::new("slice");
+    f.file("src/a.rs");
+    f.node("a", "domain", None);
+    for module in ["one", "two"] {
+        f.node(&format!("a.{module}"), "module", Some("src/a.rs"));
+    }
+
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 2,
+            scope: None,
+            feature: None,
+            limit: None,
+        },
+    )
+    .unwrap();
+
+    let parent = slice.nodes.iter().find(|n| n.id == "a").unwrap();
+    assert_eq!(parent.children, 2);
+    assert!(parent.has_children);
+
+    for child in slice.nodes.iter().filter(|n| n.id.starts_with("a.")) {
+        assert!(
+            child.x >= parent.x
+                && child.y >= parent.y
+                && child.x + child.w <= parent.x + parent.w
+                && child.y + child.h <= parent.y + parent.h,
+            "{} is outside its parent's rectangle",
+            child.id
+        );
+    }
+}
+
+#[test]
+fn a_leaf_carries_the_path_its_story_talks_about() {
+    let f = Fixture::new("path");
+    f.file("src/a.rs").node("a", "domain", None).node("a.one", "module", Some("src/a.rs"));
+
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 2,
+            scope: Some("a".into()),
+            feature: None,
+            limit: None,
+        },
+    )
+    .unwrap();
+
+    let leaf = slice.nodes.iter().find(|n| n.id == "a.one").unwrap();
+    assert_eq!(leaf.path, "src/a.rs");
+}

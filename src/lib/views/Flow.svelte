@@ -1,0 +1,352 @@
+<script lang="ts">
+  import type { Slice, SliceNode } from "../bridge";
+
+  let {
+    data,
+    selected = null,
+    match = null,
+    onselect,
+    ondrill,
+  }: {
+    data: Slice;
+    selected?: string | null;
+    /** Ids a filter matched. Everything else dims but stays on screen. */
+    match?: Set<string> | null;
+    onselect: (id: string) => void;
+    ondrill: (id: string) => void;
+  } = $props();
+
+  let width = $state(800);
+  let height = $state(600);
+  let scale = $state(1);
+  let tx = $state(0);
+  let ty = $state(0);
+  let hovered = $state<string | null>(null);
+  let dragging = $state(false);
+
+  const byId = $derived(new Map(data.nodes.map((n) => [n.id, n])));
+
+  // A node is a neighbour of itself so hover never dims the thing under
+  // the cursor.
+  const hot = $derived.by(() => {
+    const focus = hovered ?? selected;
+    // A node selected at another level is not on this page. Dimming
+    // everything for a box that is not drawn would read as a filter.
+    if (!focus || !byId.has(focus)) return null;
+    const set = new Set<string>([focus]);
+    for (const e of data.edges) {
+      if (e.from === focus) set.add(e.to);
+      if (e.to === focus) set.add(e.from);
+    }
+    return set;
+  });
+
+  /** Fit the whole slice into the pane. Called whenever the shape changes. */
+  function fit() {
+    const b = data.bounds;
+    if (!b.w || !b.h) return;
+    const pad = 56;
+    const k = Math.min((width - pad * 2) / b.w, (height - pad * 2) / b.h, 1.35);
+    scale = k;
+    tx = (width - b.w * k) / 2 - b.x * k;
+    ty = (height - b.h * k) / 2 - b.y * k;
+  }
+
+  $effect(() => {
+    // Reading these registers the dependency; fit on any change of shape.
+    void data.level;
+    void data.nodes.length;
+    void width;
+    void height;
+    fit();
+  });
+
+  function onwheel(event: WheelEvent) {
+    event.preventDefault();
+    const k = Math.exp(-event.deltaY * 0.0015);
+    const next = Math.min(3, Math.max(0.15, scale * k));
+    // Zoom about the cursor, not the origin, or the picture slides away.
+    const px = (event.offsetX - tx) / scale;
+    const py = (event.offsetY - ty) / scale;
+    tx = event.offsetX - px * next;
+    ty = event.offsetY - py * next;
+    scale = next;
+  }
+
+  let start = { x: 0, y: 0, tx: 0, ty: 0 };
+  function ondown(event: PointerEvent) {
+    if (event.button !== 0) return;
+    dragging = true;
+    start = { x: event.clientX, y: event.clientY, tx, ty };
+    (event.currentTarget as Element).setPointerCapture(event.pointerId);
+  }
+  function onmove(event: PointerEvent) {
+    if (!dragging) return;
+    tx = start.tx + (event.clientX - start.x);
+    ty = start.ty + (event.clientY - start.y);
+  }
+  function onup() {
+    dragging = false;
+  }
+
+  function edgePath(from: SliceNode, to: SliceNode) {
+    const x1 = from.x + from.w;
+    const y1 = from.y + from.h / 2;
+    const x2 = to.x;
+    const y2 = to.y + to.h / 2;
+    if (x2 > x1 + 24) {
+      const d = Math.max(30, (x2 - x1) / 2);
+      return `M${x1},${y1} C${x1 + d},${y1} ${x2 - d},${y2} ${x2},${y2}`;
+    }
+    // Backwards or same column: loop under, so two-way pairs stay legible.
+    const dip = Math.max(y1, y2) + 34;
+    const sx = from.x + from.w / 2;
+    const ex = to.x + to.w / 2;
+    return `M${sx},${from.y + from.h} C${sx},${dip} ${ex},${dip} ${ex},${to.y + to.h}`;
+  }
+
+  // A container whose children are already on screen is a group, not a
+  // door: clicking it reads the domain, clicking it at the frontier goes in.
+  const isDoor = (n: SliceNode) => n.has_children && n.children === 0;
+  const activate = (n: SliceNode) => (isDoor(n) ? ondrill(n.id) : onselect(n.id));
+
+  const stateColor = (s: string) =>
+    s === "added" ? "var(--accent)" : s === "changed" ? "var(--warn)" : "var(--line)";
+</script>
+
+<div
+  class="canvas"
+  bind:clientWidth={width}
+  bind:clientHeight={height}
+  onwheel={onwheel}
+  onpointerdown={ondown}
+  onpointermove={onmove}
+  onpointerup={onup}
+  onpointercancel={onup}
+  role="application"
+  aria-label="Architecture flow"
+>
+  <svg {width} {height} style:cursor={dragging ? "grabbing" : "grab"}>
+    <defs>
+      <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L8,4 L0,8 z" fill="var(--edge)" />
+      </marker>
+      <marker id="arrow-hot" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L8,4 L0,8 z" fill="var(--edge-hot)" />
+      </marker>
+    </defs>
+
+    <g transform="translate({tx},{ty}) scale({scale})">
+      <!-- Hulls first. A hull painted after its children washes them out,
+           which looks exactly like a filter and is not one. -->
+      {#each data.nodes.filter((n) => n.children > 0) as n (n.id)}
+        <g
+          class="node"
+          class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
+          class:selected={selected === n.id}
+          role="button"
+          tabindex="0"
+          onpointerdown={(e) => e.stopPropagation()}
+          onpointerenter={() => (hovered = n.id)}
+          onpointerleave={() => (hovered = null)}
+          onclick={() => activate(n)}
+          onkeydown={(e) => {
+            if (e.key === "Enter" || e.key === " ") activate(n);
+          }}
+        >
+          <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={10} class="hull" />
+          <text class="hull-label" x={n.x + 12} y={n.y + 16}>{n.title}</text>
+          {#if n.internal > 0}
+            <text class="hull-count" x={n.x + n.w - 12} y={n.y + 16}>{n.internal} inside</text>
+          {/if}
+          {#if isDoor(n)}
+            <text class="chev" x={n.x + n.w - 12} y={n.y + 16}>&rsaquo;</text>
+          {/if}
+        </g>
+      {/each}
+
+      {#each data.edges as e (e.from + "->" + e.to + e.kind)}
+        {@const from = byId.get(e.from)}
+        {@const to = byId.get(e.to)}
+        {#if from && to}
+          {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
+            (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
+          <path
+            class="edge"
+            class:dim={hot !== null && !isHot}
+            class:hot={isHot}
+            d={edgePath(from, to)}
+            marker-end={isHot ? "url(#arrow-hot)" : "url(#arrow)"}
+          />
+          {#if isHot && e.count > 1}
+            <text
+              class="count"
+              x={(from.x + from.w + to.x) / 2}
+              y={(from.y + to.y) / 2 + from.h / 2 - 6}
+            >{e.count}</text>
+          {/if}
+        {/if}
+      {/each}
+
+      {#each data.nodes.filter((n) => n.children === 0) as n (n.id)}
+        {@const expandable = isDoor(n)}
+        <g
+          class="node"
+          class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
+          class:selected={selected === n.id}
+          role="button"
+          tabindex="0"
+          onpointerdown={(e) => e.stopPropagation()}
+          onpointerenter={() => (hovered = n.id)}
+          onpointerleave={() => (hovered = null)}
+          onclick={() => activate(n)}
+          onkeydown={(e) => {
+            if (e.key === "Enter" || e.key === " ") activate(n);
+          }}
+        >
+          <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={6} class="box" data-band={n.band} />
+          {#if n.state !== "unchanged"}
+            <rect x={n.x} y={n.y} width={3} height={n.h} rx={1.5} fill={stateColor(n.state)} />
+          {/if}
+          <text class="label" x={n.x + 12} y={n.y + 19}>{n.title}</text>
+          <text class="sub" x={n.x + 12} y={n.y + 35}>
+            {n.kind}{n.internal > 0 ? ` · ${n.internal} inside` : ""}
+          </text>
+          {#if expandable}
+            <text class="chev" x={n.x + n.w - 12} y={n.y + 20}>&rsaquo;</text>
+          {/if}
+        </g>
+      {/each}
+    </g>
+  </svg>
+
+  <div class="hint">
+    {data.nodes.length} {data.nodes.length === 1 ? "node" : "nodes"} · {data.edges.length} edges ·
+    level {data.level}
+    {#if !data.density.within_budget}
+      <span class="dense">dense</span>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .canvas {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    background:
+      radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 0) 0 0 / 22px 22px,
+      var(--paper);
+    overflow: hidden;
+  }
+
+  svg {
+    display: block;
+    touch-action: none;
+  }
+
+  .edge {
+    fill: none;
+    stroke: var(--edge);
+    stroke-width: 1.4;
+    transition: opacity 140ms, stroke 140ms;
+  }
+  .edge.dim {
+    opacity: 0.3;
+  }
+  .edge.hot {
+    stroke: var(--edge-hot);
+    stroke-width: 2;
+  }
+
+  .count {
+    font: 600 10px var(--mono);
+    fill: var(--accent);
+    text-anchor: middle;
+  }
+
+  .node {
+    cursor: pointer;
+    transition: opacity 140ms;
+  }
+  .node.dim {
+    opacity: 0.42;
+  }
+
+  .hull {
+    fill: color-mix(in srgb, var(--paper-sunken) 70%, transparent);
+    stroke: var(--line-strong);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+  .node:hover .hull {
+    stroke: var(--accent);
+  }
+  .node.selected .hull {
+    stroke: var(--accent);
+    fill: var(--accent-soft);
+  }
+
+  .hull-label {
+    font: 600 10px var(--sans);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    fill: var(--muted);
+    pointer-events: none;
+  }
+  .node.selected .hull-label {
+    fill: var(--accent);
+  }
+
+  .hull-count {
+    font: 9.5px var(--mono);
+    fill: var(--line-strong);
+    text-anchor: end;
+    pointer-events: none;
+  }
+
+  .box {
+    fill: var(--paper-raised);
+    stroke: var(--line-strong);
+    stroke-width: 1.2;
+    transition: stroke 140ms, fill 140ms;
+  }
+  .node:hover .box {
+    stroke: var(--accent);
+  }
+  .node.selected .box {
+    stroke: var(--accent);
+    stroke-width: 2;
+    fill: var(--accent-soft);
+  }
+
+  .label {
+    font: 600 12.5px var(--sans);
+    fill: var(--ink);
+    pointer-events: none;
+  }
+  .sub {
+    font: 10.5px var(--mono);
+    fill: var(--muted);
+    pointer-events: none;
+  }
+  .chev {
+    font: 15px var(--sans);
+    fill: var(--muted);
+    pointer-events: none;
+  }
+
+  .hint {
+    position: absolute;
+    left: 14px;
+    bottom: 12px;
+    font: 11px var(--mono);
+    color: var(--muted);
+    background: color-mix(in srgb, var(--paper) 85%, transparent);
+    padding: 3px 8px;
+    border-radius: 4px;
+  }
+  .dense {
+    color: var(--warn);
+  }
+</style>

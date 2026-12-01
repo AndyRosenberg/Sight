@@ -1,0 +1,13 @@
+[package]
+name = "sight-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Sight model: parse a bundle, index it, coarsen it, slice it, check it."
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+walkdir.workspace = true

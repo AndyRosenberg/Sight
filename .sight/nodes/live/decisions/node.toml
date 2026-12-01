@@ -1,0 +1,11 @@
+schema = 1
+id = "live.decisions"
+kind = "module"
+title = "Decisions"
+summary = "Writes the human's choice to a decision file and revalidates."
+tags = ["live", "decisions"]
+
+[[anchors]]
+path = "crates/sight-core/src/decisions.rs"
+symbol = "function:decide"
+planned = true

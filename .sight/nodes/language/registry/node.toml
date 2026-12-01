@@ -1,0 +1,11 @@
+schema = 1
+id = "language.registry"
+kind = "module"
+title = "Language registry"
+summary = "Maps paths to languages and languages to available capabilities."
+tags = ["language", "registry", "capabilities"]
+
+[[anchors]]
+path = "src/lib/language/registry.ts"
+symbol = "function:languageForPath"
+planned = true

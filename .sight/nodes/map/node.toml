@@ -1,0 +1,6 @@
+schema = 1
+id = "map"
+kind = "domain"
+title = "Map"
+summary = "Turns an index into a graph, a layout, and a readable canvas."
+tags = ["domain", "diagram", "graph"]

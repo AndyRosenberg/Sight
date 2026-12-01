@@ -1,0 +1,13 @@
+schema = 1
+
+[[nodes]]
+id = "shell.app"
+
+[[nodes]]
+id = "shell.windows"
+
+[[edges]]
+from = "shell.app"
+to = "shell.windows"
+kind = "owns"
+label = "creates and restores"

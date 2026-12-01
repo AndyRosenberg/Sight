@@ -1,0 +1,10 @@
+schema = 1
+id = "core.brief"
+kind = "module"
+title = "Brief"
+summary = "Turns a feature into the Markdown an agent needs and nothing it can look up."
+tags = ["brief", "agent"]
+
+[[anchors]]
+path = "crates/sight-core/src/brief.rs"
+symbol = "function:brief"

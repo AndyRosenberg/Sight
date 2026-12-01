@@ -1,0 +1,36 @@
+[tools]
+node = "24"
+rust = "stable"
+
+[tasks.install]
+description = "Install frontend dependencies"
+run = "npm install"
+
+[tasks.dev]
+description = "Run the desktop app in development"
+run = "npm run tauri dev"
+
+[tasks.build]
+description = "Build the desktop app, with the CLI inside it"
+depends = ["sidecar"]
+run = "npm run tauri build"
+
+[tasks.check]
+description = "Run Rust and frontend checks"
+run = "cargo test --workspace && npm run check"
+
+[tasks.sight]
+description = "Run the Sight CLI"
+run = "cargo run -p sight-cli --"
+
+[tasks.fmt]
+description = "Format Rust and frontend code"
+run = "cargo fmt --all && npm run format"
+
+[tasks.sidecar]
+description = "Stage the CLI beside the app so the bundle can ship it"
+run = """
+cargo build --release -p sight-cli
+mkdir -p src-tauri/binaries
+cp target/release/sight "src-tauri/binaries/sight-$(rustc -vV | sed -n 's/host: //p')"
+"""

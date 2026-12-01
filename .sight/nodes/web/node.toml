@@ -1,0 +1,6 @@
+schema = 1
+id = "web"
+kind = "domain"
+title = "Window"
+summary = "The first client: one door to the core, one canvas, one pane."
+tags = ["domain", "svelte"]

@@ -1,0 +1,11 @@
+schema = 1
+id = "workspace.tree"
+kind = "module"
+title = "File tree"
+summary = "Lazy tree model that merges ignore rules, git status, and directory expansion."
+tags = ["workspace", "tree", "git"]
+
+[[anchors]]
+path = "src/lib/components/FileTree.svelte"
+symbol = "class:FileTree"
+planned = true

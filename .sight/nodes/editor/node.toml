@@ -1,0 +1,6 @@
+schema = 1
+id = "editor"
+kind = "domain"
+title = "Editor"
+summary = "Separates the authority for text from the state of a pane showing it."
+tags = ["domain", "editing"]

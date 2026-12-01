@@ -1,0 +1,10 @@
+schema = 1
+id = "shell.app"
+kind = "module"
+title = "App host"
+summary = "Builds the Tauri app, owns AppState, and controls shutdown order."
+tags = ["shell", "tauri", "lifecycle"]
+
+[[anchors]]
+path = "src-tauri/src/main.rs"
+symbol = "function:main"

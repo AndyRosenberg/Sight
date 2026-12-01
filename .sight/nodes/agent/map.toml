@@ -1,0 +1,13 @@
+schema = 1
+
+[[nodes]]
+id = "agent.context"
+
+[[nodes]]
+id = "agent.patches"
+
+[[edges]]
+from = "agent.context"
+to = "agent.patches"
+kind = "informs"
+label = "proposal becomes a patch"

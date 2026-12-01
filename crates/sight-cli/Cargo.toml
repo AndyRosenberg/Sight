@@ -1,0 +1,15 @@
+[package]
+name = "sight-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Sight command line: check a bundle, read its levels, print a slice."
+
+[[bin]]
+name = "sight"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+sight-core = { path = "../sight-core" }

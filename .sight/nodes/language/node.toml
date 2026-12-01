@@ -1,0 +1,6 @@
+schema = 1
+id = "language"
+kind = "domain"
+title = "Language"
+summary = "Detects a file's language and supplies highlighting, symbols, and optional LSP."
+tags = ["domain", "languages"]

@@ -1,0 +1,11 @@
+schema = 1
+id = "agent.context"
+kind = "module"
+title = "Context packet"
+summary = "Bounded selection, subject, objective, diff, and existing stories for an agent."
+tags = ["agent", "context", "prompt"]
+
+[[anchors]]
+path = "src/lib/agent/context.ts"
+symbol = "function:buildContext"
+planned = true

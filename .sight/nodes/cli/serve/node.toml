@@ -1,0 +1,10 @@
+schema = 1
+id = "cli.serve"
+kind = "module"
+title = "Serve"
+summary = "The same core over HTTP, for a browser client."
+tags = ["http", "serve"]
+
+[[anchors]]
+path = "crates/sight-cli/src/serve.rs"
+symbol = "function:run"

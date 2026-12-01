@@ -1,0 +1,6 @@
+schema = 1
+id = "core"
+kind = "domain"
+title = "Core"
+summary = "The model, and the four questions asked of it."
+tags = ["domain", "rust"]

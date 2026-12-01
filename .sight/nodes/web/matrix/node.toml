@@ -1,0 +1,10 @@
+schema = 1
+id = "web.matrix"
+kind = "module"
+title = "Matrix"
+summary = "Every node against every node, so a block of coupling has a place on the page."
+tags = ["view", "dsm"]
+
+[[anchors]]
+path = "src/lib/views/Matrix.svelte"
+symbol = "constant:CELL"

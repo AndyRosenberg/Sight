@@ -1,0 +1,5 @@
+`check` is the bundle's own opinion of itself, and it is the reason a bundle written by an agent can be trusted enough to read. It refuses a node whose folder disagrees with its id, a code node with no anchor, an anchor that points at a file that does not exist, a `planned` anchor that points at code that has already been written, and a feature that claims an objective without stating it.
+
+Prose gets its own rules, because prose is where a bundle rots. A story may not contain headings — the pane already provides the title, and a heading inside a story is a document pretending to be a paragraph. A story may not exceed its budget, so a node that needs three hundred words is telling you it should be two nodes. A fixed list of phrases is refused, all of them ways of saying nothing; the list lives in the standard, not in a story, because a story that names them would trip the same rule.
+
+Domains are exempt from the anchor rule. A domain is a grouping, not an artifact; its evidence is its children and its map. Pointing it at one file would claim the domain is that file, and the first thing that would do is make the claim false.

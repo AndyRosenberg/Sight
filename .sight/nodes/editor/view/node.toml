@@ -1,0 +1,11 @@
+schema = 1
+id = "editor.view"
+kind = "module"
+title = "Editor view"
+summary = "A CodeMirror pane: selections, decorations, folds, scroll, and undo."
+tags = ["editor", "codemirror", "view"]
+
+[[anchors]]
+path = "src/lib/editor/EditorPane.svelte"
+symbol = "class:EditorPane"
+planned = true

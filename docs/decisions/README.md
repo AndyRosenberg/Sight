@@ -1,0 +1,16 @@
+# Decisions
+
+Short records of choices that constrain the product. Each one names the context, the decision, the consequences, and the trigger for revisiting.
+
+- [0001 — Files, not a custom DSL](0001-files-not-dsl.md)
+- [0002 — Sight is a full editor](0002-full-editor.md)
+- [0003 — The agent writes `.sight`](0003-agent-contract.md)
+- [0004 — Language scope](0004-language-scope.md)
+- [0005 — A protocol, not a DSL](0005-protocol-not-dsl.md)
+- [0006 — Live mode and multiple view types](0006-live-and-views.md)
+- [0007 — Events arrive by push, over a socket the reader owns](0007-event-transport.md)
+- [0008 — The runtime surface](0008-runtime-surface.md)
+- [0009 — Selection is part of the protocol](0009-selection.md) — amended by 0010
+- [0010 — Levels: the whole application is always visible](0010-levels.md) — amended by 0011
+- [0011 — Cost is proportional to the viewport](0011-viewport-cost.md)
+- [0012 — Layout is a tree, not a graph](0012-layout-is-a-tree.md)

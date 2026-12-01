@@ -1,0 +1,13 @@
+schema = 1
+
+[[nodes]]
+id = "map.graph"
+
+[[nodes]]
+id = "map.canvas"
+
+[[edges]]
+from = "map.canvas"
+to = "map.graph"
+kind = "reads"
+label = "draws one graph"

@@ -1,0 +1,58 @@
+# Sight
+
+See the shape of the code before you read it.
+
+Sight is a desktop workspace for understanding a codebase at three layers: a visual map of the system, the story of why it is shaped that way, and the source itself. The map is the front door. Narratives live in `.sight/` as plain files beside the code — not as comments inside it. While an agent works, the map updates live and decisions surface as files.
+
+Status: pre-alpha, but it runs. The desktop app opens a repository, draws the whole system as a flow, a matrix, or a list, and drills from a box to its story to the anchored code.
+
+## Run it
+
+Requires [mise](https://mise.jdx.dev), Node 24, and a Rust toolchain.
+
+```sh
+mise install
+npm install
+npm run tauri dev        # the desktop app
+```
+
+The app opens on a folder picker. Choose a repository that already has a `.sight/` bundle — this one does, so you can open Sight itself and read the map of Sight. If the folder has no bundle, the app offers to write the smallest one that opens.
+
+The same program has a command line:
+
+```sh
+cargo build --release
+./target/release/sight install     # puts `sight` on your PATH
+sight check .                      # validate a bundle
+sight serve .                      # the same answers over HTTP, for a browser
+sight app .                        # open the window on this folder
+sight brief                        # Markdown for a coding agent
+```
+
+`npm run tauri build` produces the app bundle with the command line inside it, so a person who installs the app can type `sight` in a terminal.
+
+## What is here
+
+- [Execution plan](PLAN.md) and [roadmap](docs/roadmap.md) — what is built, what is next.
+- [Product](docs/product.md) — the problem, the experience, the principles.
+- [The Sight Protocol](docs/protocol.md) — resources, anchors, resolver, views, diagnostics, events.
+- [Views](docs/views.md) — visual and narrative view types, one model.
+- [Levels](docs/levels.md) — the whole application, coarsened by id depth.
+- [Selection](docs/selection.md) — selectors: scope, facets, radius, limit.
+- [Scale](docs/scale.md) — the viewport-shaped pipeline, index, renderer, budgets.
+- [Live mode](docs/live.md) — watch the agent build and answer decisions.
+- [File format](docs/format.md) — the `.sight/` tree and every schema.
+- [The runtime surface](docs/actors.md) — jobs, scripts, services, config, secrets, flags.
+- [Narrative standard](docs/narrative.md) — how to write a story that is not slop.
+- [The Sight standard](docs/standard.md) — the invariants that make the format a standard.
+- [Is this sound?](docs/soundness.md) — what is proven, what is not, and the experiments that decide.
+- [Agent contract](docs/agent-spec.md) — the short, example-led spec an agent follows.
+- [Languages](docs/languages.md) — 15 languages, three layers, tiers.
+- [Keymap](docs/keymap.md) — actions, contexts, presets, shortcuts.
+- [Architecture](docs/architecture.md) — stack, modules, data flow, windows.
+- [References](docs/references.md) — Zed, VS Code, CodeMirror, tree-sitter, LSP, Lattix, Sourcetrail, sigma.js.
+- [Decisions](docs/decisions/) — the ADRs, including why there is no DSL and why layout is a tree.
+
+## The bet
+
+Plain files beat a database, because a narrative you can review in a pull request is a narrative someone will keep true. A producer and a consumer beat an all-in-one editor, because the agent that saw the diff is the one that should write the story. And a protocol beats a private format, because the day a second editor can read `.sight/` is the day the format stops being ours.

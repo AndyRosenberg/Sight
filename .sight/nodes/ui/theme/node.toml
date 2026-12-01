@@ -1,0 +1,9 @@
+schema = 1
+id = "ui.theme"
+kind = "module"
+title = "Theme tokens"
+summary = "Paper, ink, accent, muted, danger, and the type scale; light and dark."
+tags = ["ui", "theme", "tokens"]
+
+[[anchors]]
+path = "src/lib/theme.css"

@@ -1,0 +1,11 @@
+schema = 1
+id = "map.graph"
+kind = "module"
+title = "Graph model"
+summary = "Nodes, typed edges, and diff state for feature and domain maps."
+tags = ["map", "graph", "model"]
+
+[[anchors]]
+path = "src/lib/map/graph.ts"
+symbol = "function:buildGraph"
+planned = true

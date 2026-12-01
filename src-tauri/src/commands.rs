@@ -1,0 +1,89 @@
+//! The five questions, as IPC commands.
+//!
+//! Each one is a two-line wrapper around `sight_core::api`, which is the
+//! same module `sight serve` calls. If a command ever grows logic, the
+//! protocol has forked.
+
+use std::path::PathBuf;
+
+use sight_core::api;
+use sight_core::slice::Slice;
+use tauri::State;
+
+use crate::state::Root;
+
+#[tauri::command]
+pub fn workspace(root: State<Root>) -> Result<api::WorkspaceInfo, String> {
+    api::workspace(&root.get()?).map_err(|e| format!("{e:#}"))
+}
+
+/// Whether the command line is reachable, and where it would go.
+#[tauri::command]
+pub fn cli_status() -> sight_core::install::Status {
+    sight_core::install::status()
+}
+
+/// The app ships the command line beside itself, so installing it is a
+/// pointer to a file that already exists rather than a second download.
+#[tauri::command]
+pub fn install_cli() -> Result<sight_core::install::Status, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| "the app has no folder".to_string())?;
+    let cli = dir.join(if cfg!(windows) { "sight.exe" } else { "sight" });
+    if !cli.is_file() {
+        return Err(format!(
+            "{} is missing. In development, run `cargo build` first.",
+            cli.display()
+        ));
+    }
+    sight_core::install::install(&cli, &sight_core::install::default_dir())
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn levels(root: State<Root>) -> Result<Vec<api::LevelRow>, String> {
+    api::levels(&root.get()?).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn slice(root: State<Root>, query: api::SliceQuery) -> Result<Slice, String> {
+    api::slice(&root.get()?, query).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn node(root: State<Root>, id: String) -> Result<api::NodeDetail, String> {
+    api::node(&root.get()?, &id).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn source(root: State<Root>, path: String) -> Result<api::SourceFile, String> {
+    api::source(&root.get()?, &path).map_err(|e| format!("{e:#}"))
+}
+
+/// Opening a folder is the one command that changes what the window is
+/// looking at, so it is the one command that writes state.
+#[tauri::command]
+pub fn open_bundle(root: State<Root>, path: String) -> Result<api::WorkspaceInfo, String> {
+    let path = PathBuf::from(path);
+    let opened = root.set(path)?;
+    api::workspace(&opened).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn init_bundle(root: State<Root>, path: String) -> Result<api::WorkspaceInfo, String> {
+    let path = PathBuf::from(path);
+    api::init(&path).map_err(|e| format!("{e:#}"))?;
+    let opened = root.set(path)?;
+    api::workspace(&opened).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn current_bundle(root: State<Root>) -> Option<String> {
+    root.0
+        .lock()
+        .ok()
+        .and_then(|r| r.clone())
+        .map(|p| p.display().to_string())
+}

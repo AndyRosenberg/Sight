@@ -1,0 +1,11 @@
+schema = 1
+id = "story.render"
+kind = "module"
+title = "Story renderer"
+summary = "Markdown, validated [[links]], and anchor previews in the reading view."
+tags = ["story", "markdown", "links"]
+
+[[anchors]]
+path = "src/lib/story/StoryPane.svelte"
+symbol = "class:StoryPane"
+planned = true

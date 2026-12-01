@@ -1,0 +1,13 @@
+schema = 1
+
+[[nodes]]
+id = "workspace.folder"
+
+[[nodes]]
+id = "workspace.tree"
+
+[[edges]]
+from = "workspace.folder"
+to = "workspace.tree"
+kind = "owns"
+label = "bounds the walk"

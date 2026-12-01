@@ -1,0 +1,11 @@
+schema = 1
+id = "agent.patches"
+kind = "module"
+title = "Patch review"
+summary = "Parses proposed edits, shows a diff, and applies only approved hunks."
+tags = ["agent", "patch", "review"]
+
+[[anchors]]
+path = "src/lib/agent/patches.ts"
+symbol = "function:applyPatch"
+planned = true

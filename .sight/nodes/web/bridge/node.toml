@@ -1,0 +1,10 @@
+schema = 1
+id = "web.bridge"
+kind = "module"
+title = "Bridge"
+summary = "The one door to the core, whatever host it runs in."
+tags = ["bridge", "ipc"]
+
+[[anchors]]
+path = "src/lib/bridge.ts"
+symbol = "constant:workspace"

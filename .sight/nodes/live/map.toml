@@ -1,0 +1,13 @@
+schema = 1
+
+[[nodes]]
+id = "live.stream"
+
+[[nodes]]
+id = "live.decisions"
+
+[[edges]]
+from = "live.decisions"
+to = "live.stream"
+kind = "listens"
+label = "decision.resolved"

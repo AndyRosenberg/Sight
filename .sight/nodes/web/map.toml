@@ -1,0 +1,44 @@
+schema = 1
+
+[[nodes]]
+id = "web.app"
+
+[[nodes]]
+id = "web.bridge"
+
+[[nodes]]
+id = "web.flow"
+
+[[edges]]
+from = "web.app"
+to = "web.bridge"
+kind = "calls"
+label = "asks four questions"
+
+[[edges]]
+from = "web.app"
+to = "web.flow"
+kind = "calls"
+label = "draws one slice"
+
+[[edges]]
+from = "web.flow"
+to = "web.bridge"
+kind = "reads"
+label = "never, it is given a slice"
+
+[[nodes]]
+id = "web.nav"
+
+[[nodes]]
+id = "web.matrix"
+
+[[edges]]
+from = "web.bridge"
+to = "web.nav"
+kind = "feeds"
+
+[[edges]]
+from = "web.nav"
+to = "web.matrix"
+kind = "selects"

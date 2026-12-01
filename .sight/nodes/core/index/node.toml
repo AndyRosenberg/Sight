@@ -1,0 +1,14 @@
+schema = 1
+id = "core.index"
+kind = "module"
+title = "Index"
+summary = "The model in columns, with interned strings."
+tags = ["index", "arena"]
+
+[[anchors]]
+path = "crates/sight-core/src/index.rs"
+symbol = "type:Index"
+
+[[anchors]]
+path = "crates/sight-core/src/index.rs"
+symbol = "type:Arena"

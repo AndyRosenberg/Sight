@@ -1,0 +1,6 @@
+schema = 1
+id = "story"
+kind = "domain"
+title = "Story"
+summary = "Renders and edits narrative with validated links to the map."
+tags = ["domain", "narrative", "markdown"]

@@ -1,0 +1,727 @@
+<script lang="ts">
+  import * as api from "./lib/bridge";
+  import type { LevelRow, NodeDetail, Slice, WorkspaceInfo } from "./lib/bridge";
+  import Flow from "./lib/views/Flow.svelte";
+  import Outline from "./lib/views/Outline.svelte";
+  import Matrix from "./lib/views/Matrix.svelte";
+  import Story from "./lib/panes/Story.svelte";
+  import Source from "./lib/panes/Source.svelte";
+  import FilterBar from "./lib/views/FilterBar.svelte";
+  import { pickFolder, folderName } from "./lib/picker";
+  import * as nav from "./lib/nav";
+  import Cli from "./lib/panes/Cli.svelte";
+
+  type View = "flow" | "dsm" | "outline";
+  type Pane = "story" | "code";
+
+  let info = $state<WorkspaceInfo | null>(null);
+  let rows = $state<LevelRow[]>([]);
+  let data = $state<Slice | null>(null);
+  let detail = $state<NodeDetail | null>(null);
+  let file = $state<{ path: string; symbol: string | null; text: string } | null>(null);
+  let error = $state<string | null>(null);
+
+  let view = $state<View>("flow");
+  let pane = $state<Pane>("story");
+  let level = $state(1);
+  let scope = $state<string | null>(null);
+  let selected = $state<string | null>(null);
+
+  /** Everything the address bar says, as one value. */
+  const subject = $derived<nav.Subject>({ level, scope, node: selected, view, pane });
+  /** Node ids the filter bar matched, or null when nothing is filtered. */
+  let match = $state<Set<string> | null>(null);
+  /** The folder this window is looking at, when it opened one itself. */
+  let bundle = $state<string | null>(null);
+  /** Set when the app has no bundle at all, so the first screen is a door. */
+  let needsBundle = $state(false);
+
+  const titles = $derived(new Map(data?.nodes.map((n) => [n.id, n.title]) ?? []));
+
+  async function boot() {
+    try {
+      if (api.inTauri) bundle = await api.currentBundle();
+      // The URL is the subject. A second window opens with `?node=…`, and
+      // a screenshot can ask for the same thing a click would.
+      const start = nav.fromQuery(location.search);
+      level = start.level;
+      scope = start.scope;
+      view = start.view;
+
+      info = await api.workspace();
+      rows = await api.levels();
+      await reload();
+
+      if (start.node) await apply(start, false);
+      const anchor = detail?.anchors?.[0];
+      if (start.pane === "code" && anchor) await open(anchor.path, anchor.symbol ?? null);
+    } catch (e) {
+      // A folder with no bundle is not a failure, it is the first screen.
+      // The desktop app can open another folder from here; a browser tab
+      // is bound to whatever `sight serve` was started on.
+      const message = String(e);
+      if (/no bundle|no workspace\.toml|cannot read/i.test(message)) {
+        needsBundle = true;
+        bundle = null;
+      } else {
+        error = message;
+      }
+    }
+  }
+
+  async function openFolder() {
+    const picked = await pickFolder("Open a repository or a .sight folder");
+    if (!picked) return;
+    await loadBundle(() => api.openBundle(picked));
+  }
+
+  async function createBundle() {
+    const picked = await pickFolder("Choose a folder to describe");
+    if (!picked) return;
+    await loadBundle(() => api.initBundle(picked));
+  }
+
+  /** Every way in goes through here, so the reset is written once. */
+  async function loadBundle(open: () => Promise<WorkspaceInfo>) {
+    error = null;
+    try {
+      info = await open();
+      needsBundle = false;
+      bundle = info.repo;
+      level = 1;
+      scope = null;
+      selected = null;
+      match = null;
+      detail = null;
+      file = null;
+      rows = await api.levels();
+      await reload();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /**
+   * Every move goes through here.
+   *
+   * The address bar is the subject, so writing it *is* recording history;
+   * there is no second stack to keep in step. `push` is true for a place
+   * you travelled to and false for a change of pane, which is a detail of
+   * the view rather than a place.
+   */
+  async function apply(next: nav.Subject, push = true) {
+    // A node has to be on the page to be read, so asking for one raises
+    // the level to where it is drawn rather than selecting an absence.
+    const depth = next.node ? next.node.split(".").length : 0;
+    next = { ...next, level: Math.max(next.level, depth) };
+    level = next.level;
+    scope = next.scope;
+    view = next.view;
+    pane = next.pane;
+    if (next.node !== selected) {
+      selected = next.node;
+      await read(next.node);
+    }
+    nav.write(next, push);
+  }
+
+  /** Fetch the story for a node, or forget it when there is none. */
+  async function read(id: string | null) {
+    if (!id) {
+      detail = null;
+      return;
+    }
+    try {
+      detail = await api.node(id);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** The browser's own back and forward, restored into the app's state. */
+  async function restore() {
+    await apply(nav.fromQuery(location.search), false);
+  }
+
+  async function reload() {
+    const feature = info?.features[0]?.id;
+    data = await api.slice({ level, feature, scope });
+  }
+
+  $effect(() => {
+    void level;
+    void scope;
+    if (info) reload().catch((e) => (error = String(e)));
+  });
+
+  $effect(() => {
+    // A change of pane is not a journey, so it replaces the entry rather
+    // than adding one. Everything else was already written by `apply`.
+    void pane;
+    void view;
+  });
+
+  async function select(id: string) {
+    await apply({ ...subject, node: id, pane: "story" });
+  }
+
+  async function drill(id: string) {
+    // Opening a domain clears the selection: the node you were reading is
+    // not inside the thing you just opened, so keeping it would leave the
+    // trail pointing at a place you are no longer looking at.
+    await apply({ ...subject, scope: id, level: id.split(".").length + 1, node: null });
+  }
+
+  async function open(path: string, symbol: string | null) {
+    try {
+      const result = await api.source(path);
+      file = { path, symbol, text: result.text };
+    } catch (e) {
+      // A planned anchor points at a file that does not exist yet. Saying
+      // so is more useful than an error toast.
+      file = { path, symbol, text: `// ${path}\n//\n// Not written yet. This anchor is marked planned.\n` };
+    }
+    await apply({ ...subject, pane: "code" }, false);
+  }
+
+  async function goLevel(next: number) {
+    // A scope deeper than the level no longer makes sense.
+    const keep = scope && scope.split(".").length < next ? scope : null;
+    await apply({ ...subject, level: next, scope: keep, node: keep ? selected : null });
+  }
+
+  async function up() {
+    const parent = nav.parentOf(scope, selected);
+    await apply({
+      ...subject,
+      scope: parent,
+      node: null,
+      level: parent ? parent.split(".").length + 1 : 1,
+    });
+  }
+
+  /** A crumb is a place: the root is the whole system, an id is a domain. */
+  async function goCrumb(crumb: nav.Crumb) {
+    if (!crumb.id) {
+      await apply({ ...nav.HOME, view, pane: "story" });
+      return;
+    }
+    const depth = crumb.id.split(".").length;
+    if (depth >= level) await apply({ ...subject, scope: crumb.id, node: null });
+    else await apply({ ...subject, scope: crumb.id, node: null, level: depth + 1 });
+  }
+
+  async function navigate(id: string) {
+    // A link to a node that is not in the current slice still has to work,
+    // so jump the level to where the node lives.
+    const depth = id.split(".").length;
+    await apply({ ...subject, node: id, level: Math.max(level, depth), pane: "story" });
+  }
+
+  const crumbs = $derived(nav.trail(scope, selected, titles));
+
+  function onKey(e: KeyboardEvent) {
+    const typing = (e.target as HTMLElement)?.closest("input, textarea, [contenteditable]");
+    if (typing) return;
+    if (e.metaKey && e.key === "[") {
+      e.preventDefault();
+      history.back();
+    } else if (e.metaKey && e.key === "]") {
+      e.preventDefault();
+      history.forward();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      up();
+    }
+  }
+
+  addEventListener("popstate", restore);
+
+  boot();
+</script>
+
+<div class="app" onkeydown={onKey} role="presentation">
+  <header>
+    <div class="brand">
+      <span class="mark">◑</span>
+      <span class="name">{info?.name ?? "Sight"}</span>
+    </div>
+
+    {#if bundle}
+      <button class="folder" onclick={openFolder} title={bundle}>
+        {folderName(bundle)}
+        <span class="swap">change</span>
+      </button>
+    {/if}
+
+    {#if data}
+      <nav class="levels">
+      {#each rows as row (row.level)}
+        <button class="pill" data-on={row.level === level} onclick={() => goLevel(row.level)}>
+          L{row.level}
+          <span class="n">{row.nodes}</span>
+        </button>
+      {/each}
+      </nav>
+    {/if}
+
+    {#if data}
+    <div class="history">
+      <button class="arrow" title="Back (⌘[)" onclick={() => history.back()}>‹</button>
+      <button class="arrow" title="Forward (⌘])" onclick={() => history.forward()}>›</button>
+      <button class="arrow up" title="Up one level (Esc)" onclick={up} disabled={!scope && !selected}>
+        ↑
+      </button>
+    </div>
+
+    <nav class="crumbs" aria-label="Breadcrumb">
+      {#each crumbs as crumb, i (crumb.id ?? "root")}
+        {#if i > 0}<span class="sep">›</span>{/if}
+        {#if crumb.here}
+          <span class="crumb here" aria-current="page">{crumb.label}</span>
+        {:else}
+          <button class="crumb" onclick={() => goCrumb(crumb)}>{crumb.label}</button>
+        {/if}
+      {/each}
+    </nav>
+    {/if}
+
+    <div class="right">
+      {#if info?.features[0]}
+        <span class="feature" title={info.features[0].objective}>
+          {info.features[0].title}
+        </span>
+      {/if}
+      {#if info && info.errors > 0}
+        <span class="bad">{info.errors} errors</span>
+      {/if}
+      <div class="tabs">
+        <button data-on={view === "flow"} onclick={() => apply({ ...subject, view: "flow" }, false)}>
+          flow
+        </button>
+        <button data-on={view === "dsm"} onclick={() => apply({ ...subject, view: "dsm" }, false)}>
+          dsm
+        </button>
+        <button
+          data-on={view === "outline"}
+          onclick={() => apply({ ...subject, view: "outline" }, false)}
+        >
+          outline
+        </button>
+      </div>
+    </div>
+  </header>
+
+  {#if error}
+    <div class="error">
+      <strong>Cannot read the bundle.</strong>
+      <pre>{error}</pre>
+      <p>Is <code>sight serve</code> running, or is this the desktop app?</p>
+    </div>
+  {:else if needsBundle}
+    <div class="welcome">
+      <h1>Sight reads a folder that describes itself.</h1>
+      <p>
+        A repository with a <code>.sight</code> bundle opens as a map you can read at three sizes:
+        the whole system, the narrative of one part, the code underneath. Sight reads the bundle and
+        never writes to it — the map is written by an agent, or by you.
+      </p>
+      {#if api.inTauri}
+        <div class="doors">
+          <button class="door" onclick={openFolder}>
+            <strong>Open a repository</strong>
+            <span>Point at a folder that already has a <code>.sight</code> bundle.</span>
+          </button>
+          <button class="door" onclick={createBundle}>
+            <strong>Start a new bundle</strong>
+            <span>Writes the smallest <code>.sight/workspace.toml</code> that can be opened.</span>
+          </button>
+        </div>
+      {:else}
+        <p class="hint">
+          This window is a browser tab, so it can only read the folder
+          <code>sight serve</code> was started on. Run <code>sight serve &lt;path&gt;</code> on a
+          repository that has a bundle, or open the desktop app to pick one.
+        </p>
+      {/if}
+      <Cli />
+
+      <p class="foot">
+        In a terminal: <code>sight init &lt;path&gt;</code>, then <code>sight check &lt;path&gt;</code>.
+      </p>
+    </div>
+  {:else if !data}
+    <div class="loading">Reading the bundle…</div>
+  {:else if data.nodes.length === 0}
+    <div class="welcome">
+      <h1>This bundle has no nodes yet.</h1>
+      <p>
+        <code>{info?.root}</code> opened cleanly, but nothing is mapped. A bundle is written by an
+        agent — one folder per subject, one concern per file — and <code>sight check</code> is what
+        tells you whether it holds together.
+      </p>
+      <pre class="spec">nodes/&lt;domain&gt;/node.toml        id, kind, title, anchors
+nodes/&lt;domain&gt;/story.md         why it exists, no headings
+nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
+      <p class="foot">
+        The format is in <code>docs/agent-spec.md</code>; <code>sight check</code> reports every
+        rule it breaks.
+      </p>
+    </div>
+  {:else}
+    <main>
+      <section class="left">
+        <FilterBar {data} {match} onchange={(next) => (match = next)} />
+        <div class="canvas">
+          {#if view === "flow"}
+            <Flow {data} {selected} {match} onselect={select} ondrill={drill} />
+          {:else if view === "dsm"}
+            <Matrix {data} {selected} {match} onselect={select} ondrill={drill} />
+          {:else}
+            <Outline {data} {selected} {match} onselect={select} ondrill={drill} />
+          {/if}
+        </div>
+      </section>
+
+      <aside>
+        <div class="ptabs">
+          <button
+            data-on={pane === "story"}
+            onclick={() => apply({ ...subject, pane: "story" }, false)}
+            disabled={!detail}
+          >
+            story
+          </button>
+          <button
+            data-on={pane === "code"}
+            onclick={() => apply({ ...subject, pane: "code" }, false)}
+            disabled={!file}
+          >
+            code
+          </button>
+          {#if file}<span class="fpath">{file.path}</span>{/if}
+        </div>
+
+        {#if pane === "story" || !file}
+          {#if detail}
+            <Story {detail} {titles} onnavigate={navigate} onanchor={open} />
+          {:else}
+            <div class="empty">
+              <p>Pick a node.</p>
+              <p class="hint">
+                A domain opens the level inside it. A leaf opens its story. The story's anchors open
+                the code.
+              </p>
+            </div>
+          {/if}
+        {:else if file}
+          <Source path={file.path} symbol={file.symbol} text={file.text} />
+        {/if}
+      </aside>
+    </main>
+  {/if}
+</div>
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 14px;
+    height: 46px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-raised);
+    flex: none;
+  }
+
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: 11.5px var(--mono);
+    color: var(--ink-soft);
+    background: var(--paper-sunken);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 3px 8px;
+    max-width: 260px;
+    overflow: hidden;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .folder:hover {
+    border-color: var(--line-strong);
+  }
+  .swap {
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-left: 1px solid var(--line);
+    padding-left: 6px;
+  }
+
+  .welcome {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 9vh 32px 40px;
+  }
+  .welcome h1 {
+    font: 400 27px/1.25 var(--serif);
+    letter-spacing: -0.01em;
+    margin: 0 0 16px;
+  }
+  .welcome p {
+    font: 15px/1.65 var(--serif);
+    color: var(--ink-soft);
+    margin: 0 0 14px;
+  }
+  .welcome code {
+    font: 12.5px var(--mono);
+    background: var(--paper-sunken);
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+  .doors {
+    display: flex;
+    gap: 12px;
+    margin: 26px 0 22px;
+  }
+  .door {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper-raised);
+    cursor: pointer;
+  }
+  .door:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .door strong {
+    font: 600 13.5px var(--sans);
+    color: var(--ink);
+  }
+  .door span {
+    font: 12px/1.5 var(--sans);
+    color: var(--muted);
+  }
+  .foot {
+    font-size: 12.5px !important;
+    color: var(--muted) !important;
+  }
+  .spec {
+    font: 11.5px/1.7 var(--mono);
+    color: var(--ink-soft);
+    background: var(--paper-sunken);
+    padding: 14px 16px;
+    border-radius: 6px;
+    overflow: auto;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .mark {
+    color: var(--accent);
+    font-size: 15px;
+  }
+  .name {
+    font: 600 13.5px var(--sans);
+    letter-spacing: -0.01em;
+  }
+
+  .levels {
+    display: flex;
+    gap: 4px;
+  }
+  .levels .n {
+    font: 10px var(--mono);
+    opacity: 0.6;
+  }
+
+  .history {
+    display: flex;
+    gap: 1px;
+  }
+  .arrow {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    font: 14px/1 var(--sans);
+    color: var(--muted);
+    border-radius: 4px;
+  }
+  .arrow:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--paper-sunken);
+  }
+  .arrow:disabled {
+    opacity: 0.28;
+  }
+  .up {
+    font-size: 12px;
+  }
+
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font: 12px var(--mono);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .crumb {
+    color: var(--muted);
+    padding: 2px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .crumb:hover {
+    color: var(--ink);
+    background: var(--paper-sunken);
+  }
+  .crumb.here {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .sep {
+    color: var(--line-strong);
+    flex: none;
+  }
+
+  .right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .feature {
+    font: 11px var(--mono);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px 9px;
+  }
+  .bad {
+    font: 11px var(--mono);
+    color: var(--danger);
+  }
+
+  .tabs,
+  .ptabs {
+    display: flex;
+    gap: 2px;
+    background: var(--paper-sunken);
+    padding: 2px;
+    border-radius: var(--r);
+  }
+  .tabs button,
+  .ptabs button {
+    font: 11.5px var(--sans);
+    padding: 3px 10px;
+    border-radius: 4px;
+    color: var(--muted);
+  }
+  .tabs button[data-on="true"],
+  .ptabs button[data-on="true"] {
+    background: var(--paper-raised);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  }
+  .ptabs button:disabled {
+    opacity: 0.4;
+  }
+
+  main {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .left {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .canvas {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  aside {
+    display: flex;
+    flex-direction: column;
+    width: 440px;
+    flex: none;
+    border-left: 1px solid var(--line);
+    background: var(--paper);
+    min-height: 0;
+  }
+
+  .ptabs {
+    align-items: center;
+    margin: 8px 10px 0;
+    align-self: flex-start;
+  }
+  .fpath {
+    font: 10px var(--mono);
+    color: var(--muted);
+    margin-left: 8px;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .empty {
+    padding: 40px 28px;
+    color: var(--muted);
+    font: 15px/1.6 var(--serif);
+  }
+  .empty p {
+    margin: 0 0 12px;
+  }
+  .hint {
+    font-size: 13px;
+    color: var(--line-strong);
+  }
+
+  .loading {
+    padding: 40px;
+    color: var(--muted);
+  }
+
+  .error {
+    padding: 32px 40px;
+    max-width: 60em;
+  }
+  .error pre {
+    background: var(--paper-sunken);
+    padding: 12px;
+    border-radius: var(--r);
+    overflow: auto;
+    font: 12px var(--mono);
+  }
+</style>

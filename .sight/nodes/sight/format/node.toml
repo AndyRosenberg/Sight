@@ -1,0 +1,9 @@
+schema = 1
+id = "sight.format"
+kind = "module"
+title = "Format"
+summary = "The written contract: the tree, every schema, and the anchor grammar."
+tags = ["sight", "format", "contract"]
+
+[[anchors]]
+path = "docs/format.md"

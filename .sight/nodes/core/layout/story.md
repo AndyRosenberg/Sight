@@ -1,0 +1,5 @@
+Placement is a row-packed tree, measured bottom-up and placed top-down. A node with drawn children becomes a hull around them; a node without children becomes a leaf box. That single rule is the difference between a diagram that shows structure and a flat list of every node at every depth.
+
+There is no solver. A force layout would have to be seeded, cached, and explained, and it would move when nothing changed. A grid of rows is deterministic, runs in one pass, and never invents a crossing that the input order did not already imply. When the picture needs to be better than a grid, the replacement is a layered solver in this file, not a change anywhere else.
+
+Authored positions pin leaves and only leaves. A container's rectangle is derived from its children, because that rectangle is a claim about what is inside it, and a hand-written box would be a claim that goes stale the moment a child moves. This is also why deleting `layout.toml` only changes the picture: positions are presentation, and presentation is the one thing that is safe to throw away.

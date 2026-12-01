@@ -1,0 +1,10 @@
+schema = 1
+id = "sight.brief"
+kind = "module"
+title = "Agent brief"
+summary = "Renders the objective, the affected nodes, and the exact files an agent must write."
+tags = ["sight", "agent", "brief"]
+
+[[anchors]]
+path = "crates/sight-core/src/brief.rs"
+symbol = "function:brief"

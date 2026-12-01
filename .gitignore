@@ -1,0 +1,16 @@
+node_modules/
+dist/
+target/
+.vite/
+.DS_Store
+*.log
+*.local
+
+# Tauri generates these from the config and capabilities.
+src-tauri/gen/
+
+# Temporary working notes, not part of the product.
+WORKLOG.md
+
+# Staged by `mise run sidecar` from the release build.
+src-tauri/binaries/

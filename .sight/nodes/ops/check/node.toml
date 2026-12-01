@@ -1,0 +1,17 @@
+schema = 1
+id = "ops.check"
+kind = "job"
+title = "Check gate"
+summary = "Runs the validator on every push and fails the build on any error."
+
+[[anchors]]
+path = ".github/workflows/check.yml"
+symbol = "decl:schedule"
+planned = true
+
+[job]
+trigger = "event:push"
+runs = "core.check"
+idempotent = true
+timeout = "5m"
+on_failure = "block merge"

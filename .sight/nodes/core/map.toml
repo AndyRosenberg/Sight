@@ -1,0 +1,75 @@
+schema = 1
+
+[[nodes]]
+id = "core.model"
+
+[[nodes]]
+id = "core.load"
+
+[[nodes]]
+id = "core.index"
+
+[[nodes]]
+id = "core.level"
+
+[[nodes]]
+id = "core.layout"
+
+[[nodes]]
+id = "core.slice"
+
+[[nodes]]
+id = "core.check"
+
+[[edges]]
+from = "core.load"
+to = "core.model"
+kind = "writes"
+label = "fills the model"
+
+[[edges]]
+from = "core.index"
+to = "core.model"
+kind = "reads"
+label = "flattens the model into columns"
+
+[[edges]]
+from = "core.level"
+to = "core.index"
+kind = "reads"
+label = "coarsens by id depth"
+
+[[edges]]
+from = "core.slice"
+to = "core.level"
+kind = "reads"
+label = "asks for one level"
+
+[[edges]]
+from = "core.slice"
+to = "core.layout"
+kind = "reads"
+label = "asks where the boxes go"
+
+[[edges]]
+from = "core.check"
+to = "core.model"
+kind = "reads"
+label = "judges the bundle"
+
+[[nodes]]
+id = "core.brief"
+
+[[nodes]]
+id = "core.install"
+
+[[edges]]
+from = "core.check"
+to = "core.brief"
+kind = "guards"
+label = "no brief on errors"
+
+[[edges]]
+from = "core.index"
+to = "core.brief"
+kind = "feeds"

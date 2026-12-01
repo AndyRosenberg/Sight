@@ -1,0 +1,6 @@
+schema = 1
+id = "ops"
+kind = "domain"
+title = "Operations"
+summary = "The things that run Sight without a caller: the CI gate, the release job, the local event socket."
+tags = ["domain", "runtime"]

@@ -1,0 +1,6 @@
+schema = 1
+id = "workspace"
+kind = "domain"
+title = "Workspace"
+summary = "Defines the folder Sight may read, the tree it shows, and the files the rest of the app depends on."
+tags = ["domain", "filesystem"]

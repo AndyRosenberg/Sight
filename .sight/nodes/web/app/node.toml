@@ -1,0 +1,10 @@
+schema = 1
+id = "web.app"
+kind = "module"
+title = "Shell"
+summary = "The window: level pills, a view, a pane."
+tags = ["ui", "app"]
+
+[[anchors]]
+path = "src/App.svelte"
+symbol = "function:boot"

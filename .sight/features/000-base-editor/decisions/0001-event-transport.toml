@@ -1,0 +1,25 @@
+schema = 1
+id = "0001-event-transport"
+title = "How does the app learn that an agent changed a file?"
+question = "Live mode needs the map to move while the agent writes. A watcher is the obvious answer and it is a third mechanism with a silent failure mode. Which transport carries the change?"
+status = "decided"
+blocking = false
+created = 2026-11-29
+decided = 2026-11-30
+chosen = "push"
+rationale = "Files stay the truth and the writer announces. No watcher thread, no timer, and a missing app never blocks the agent. A missed event costs a stale picture, not a wrong one."
+
+[[options]]
+id = "watch"
+label = "Watch the filesystem"
+consequence = "Works with any agent and any editor. Costs three kernel APIs, a polling fallback on network and bind mounts, a debounce timer, and a silent failure mode when the watch limit is hit."
+
+[[options]]
+id = "push"
+label = "The writer pushes an event"
+consequence = "One envelope, two transports: stdio when the app spawns the agent, a local socket when the agent is already running. Adds a one-shot command to the agent contract."
+
+[[options]]
+id = "manual"
+label = "Re-read when the human asks"
+consequence = "Zero mechanisms and zero surprise. Deletes live mode, because the human sees the change only after it is finished."

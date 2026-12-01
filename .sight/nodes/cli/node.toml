@@ -1,0 +1,6 @@
+schema = 1
+id = "cli"
+kind = "domain"
+title = "Command line"
+summary = "The protocol without a window, so it can be read and tested as text."
+tags = ["domain", "cli"]

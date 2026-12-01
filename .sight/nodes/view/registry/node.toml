@@ -1,0 +1,11 @@
+schema = 1
+id = "view.registry"
+kind = "module"
+title = "View registry"
+summary = "Resolves a view id to a type and a default per layer."
+tags = ["view", "registry"]
+
+[[anchors]]
+path = "src/lib/views/registry.ts"
+symbol = "function:resolveView"
+planned = true

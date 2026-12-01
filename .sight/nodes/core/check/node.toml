@@ -1,0 +1,14 @@
+schema = 1
+id = "core.check"
+kind = "module"
+title = "Check"
+summary = "What a bundle must satisfy to be believed."
+tags = ["check", "lint"]
+
+[[anchors]]
+path = "crates/sight-core/src/check/mod.rs"
+symbol = "function:check"
+
+[[anchors]]
+path = "crates/sight-core/src/check/prose.rs"
+symbol = "function:prose"

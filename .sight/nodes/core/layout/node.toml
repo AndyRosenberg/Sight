@@ -1,0 +1,10 @@
+schema = 1
+id = "core.layout"
+kind = "module"
+title = "Placement"
+summary = "Where the boxes go, without a solver."
+tags = ["layout", "placement"]
+
+[[anchors]]
+path = "crates/sight-core/src/layout.rs"
+symbol = "function:place"

@@ -1,0 +1,247 @@
+schema = 1
+
+[[nodes]]
+id = "shell.app"
+state = "added"
+beat = "02-the-host"
+
+[[nodes]]
+id = "shell.windows"
+state = "added"
+
+[[nodes]]
+id = "workspace.folder"
+state = "added"
+
+[[nodes]]
+id = "workspace.tree"
+state = "added"
+
+[[nodes]]
+id = "editor.buffer"
+state = "added"
+beat = "03-the-buffer"
+
+[[nodes]]
+id = "editor.view"
+state = "added"
+
+[[nodes]]
+id = "language.registry"
+state = "added"
+beat = "04-the-language-layer"
+
+[[nodes]]
+id = "language.lsp"
+state = "added"
+
+[[nodes]]
+id = "core.load"
+state = "added"
+beat = "05-the-sight-layer"
+
+[[nodes]]
+id = "core.check"
+state = "added"
+
+[[nodes]]
+id = "map.canvas"
+state = "added"
+beat = "05-the-sight-layer"
+
+[[nodes]]
+id = "story.render"
+state = "added"
+beat = "05-the-sight-layer"
+
+[[nodes]]
+id = "view.registry"
+state = "added"
+beat = "05-the-sight-layer"
+
+[[nodes]]
+id = "live.stream"
+state = "added"
+beat = "06-the-agent-loop"
+
+[[nodes]]
+id = "live.decisions"
+state = "added"
+beat = "06-the-agent-loop"
+
+[[nodes]]
+id = "agent.context"
+state = "added"
+beat = "06-the-agent-loop"
+
+[[nodes]]
+id = "agent.patches"
+state = "added"
+
+[[edges]]
+from = "shell.app"
+to = "shell.windows"
+kind = "owns"
+state = "added"
+
+[[edges]]
+from = "shell.app"
+to = "workspace.folder"
+kind = "opens"
+state = "added"
+
+[[edges]]
+from = "shell.app"
+to = "core.load"
+kind = "loads"
+state = "added"
+
+[[edges]]
+from = "workspace.folder"
+to = "workspace.tree"
+kind = "owns"
+state = "added"
+
+[[edges]]
+from = "workspace.tree"
+to = "editor.buffer"
+kind = "opens"
+state = "added"
+
+[[edges]]
+from = "editor.view"
+to = "editor.buffer"
+kind = "reads"
+state = "added"
+
+[[edges]]
+from = "editor.view"
+to = "language.registry"
+kind = "asks"
+state = "added"
+
+[[edges]]
+from = "language.registry"
+to = "language.lsp"
+kind = "starts"
+state = "added"
+
+[[edges]]
+from = "language.lsp"
+to = "editor.view"
+kind = "feeds"
+state = "added"
+label = "diagnostics"
+
+[[edges]]
+from = "core.load"
+to = "core.check"
+kind = "feeds"
+state = "added"
+
+[[edges]]
+from = "core.load"
+to = "map.canvas"
+kind = "feeds"
+state = "added"
+
+[[edges]]
+from = "core.load"
+to = "story.render"
+kind = "feeds"
+state = "added"
+
+[[edges]]
+from = "map.canvas"
+to = "editor.buffer"
+kind = "opens"
+state = "added"
+
+[[edges]]
+from = "story.render"
+to = "editor.buffer"
+kind = "opens"
+state = "added"
+
+[[edges]]
+from = "editor.view"
+to = "agent.context"
+kind = "selects"
+state = "added"
+
+[[edges]]
+from = "agent.context"
+to = "agent.patches"
+kind = "proposes"
+state = "added"
+
+[[edges]]
+from = "agent.patches"
+to = "editor.buffer"
+kind = "applies"
+state = "added"
+
+[[edges]]
+from = "core.load"
+to = "view.registry"
+kind = "feeds"
+state = "added"
+label = "index"
+
+[[edges]]
+from = "view.registry"
+to = "map.canvas"
+kind = "selects"
+state = "added"
+label = "flow"
+
+[[edges]]
+from = "view.registry"
+to = "story.render"
+kind = "selects"
+state = "added"
+label = "prose"
+
+[[edges]]
+from = "live.stream"
+to = "workspace.folder"
+kind = "listens"
+state = "added"
+label = "event socket"
+
+[[edges]]
+from = "agent.patches"
+to = "live.stream"
+kind = "emits"
+state = "added"
+label = "sight emit"
+
+[[edges]]
+from = "live.stream"
+to = "core.load"
+kind = "loads"
+state = "added"
+label = "on event"
+
+[[edges]]
+from = "live.decisions"
+to = "agent.context"
+kind = "feeds"
+state = "added"
+label = "answers"
+
+[[nodes]]
+id = "core.brief"
+state = "added"
+
+[[nodes]]
+id = "core.install"
+state = "added"
+
+[[nodes]]
+id = "web.nav"
+state = "added"
+
+[[nodes]]
+id = "web.matrix"
+state = "added"

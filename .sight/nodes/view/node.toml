@@ -1,0 +1,6 @@
+schema = 1
+id = "view"
+kind = "domain"
+title = "View"
+summary = "Projects the index into visual, narrative, and code views."
+tags = ["view", "projection"]

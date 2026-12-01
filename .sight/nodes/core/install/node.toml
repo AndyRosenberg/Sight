@@ -1,0 +1,10 @@
+schema = 1
+id = "core.install"
+kind = "module"
+title = "Install"
+summary = "Points a name on the path at the binary that shipped with the app."
+tags = ["install", "cli"]
+
+[[anchors]]
+path = "crates/sight-core/src/install.rs"
+symbol = "function:install"

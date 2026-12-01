@@ -1,0 +1,19 @@
+schema = 1
+
+[[nodes]]
+id = "cli.main"
+
+[[nodes]]
+id = "cli.serve"
+
+[[edges]]
+from = "cli.main"
+to = "cli.serve"
+kind = "triggers"
+label = "the serve subcommand"
+
+[[edges]]
+from = "cli.serve"
+to = "core.slice"
+kind = "calls"
+label = "one slice per request"

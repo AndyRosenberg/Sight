@@ -1,0 +1,6 @@
+schema = 1
+id = "live"
+kind = "domain"
+title = "Live"
+summary = "Reports changes while an agent works and carries human decisions."
+tags = ["live", "agent"]

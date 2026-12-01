@@ -1,0 +1,11 @@
+schema = 1
+id = "language.symbols"
+kind = "module"
+title = "Symbol index"
+summary = "Tree-sitter extraction of definitions and ranges for path#kind:Symbol anchors."
+tags = ["language", "tree-sitter", "anchors"]
+
+[[anchors]]
+path = "crates/sight-core/src/anchors.rs"
+symbol = "function:resolve"
+planned = true

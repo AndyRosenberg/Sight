@@ -1,0 +1,10 @@
+schema = 1
+id = "web.nav"
+kind = "module"
+title = "Navigation"
+summary = "The address bar is the subject, so history and breadcrumbs are derived, not stored."
+tags = ["navigation", "history", "breadcrumbs"]
+
+[[anchors]]
+path = "src/lib/nav.ts"
+symbol = "function:trail"

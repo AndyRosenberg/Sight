@@ -1,0 +1,13 @@
+schema = 1
+
+[[nodes]]
+id = "editor.buffer"
+
+[[nodes]]
+id = "editor.view"
+
+[[edges]]
+from = "editor.view"
+to = "editor.buffer"
+kind = "reads"
+label = "renders one buffer"

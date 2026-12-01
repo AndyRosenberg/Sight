@@ -1,0 +1,13 @@
+schema = 1
+
+[[nodes]]
+id = "sight.format"
+
+[[nodes]]
+id = "sight.brief"
+
+[[edges]]
+from = "sight.format"
+to = "sight.brief"
+kind = "feeds"
+label = "the rules a brief repeats"

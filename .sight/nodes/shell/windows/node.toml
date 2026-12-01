@@ -1,0 +1,11 @@
+schema = 1
+id = "shell.windows"
+kind = "module"
+title = "Window registry"
+summary = "Maps subjects to windows, deduplicates opens, and restores them on launch."
+tags = ["shell", "windows", "session"]
+
+[[anchors]]
+path = "src-tauri/src/windows.rs"
+symbol = "function:open_subject"
+planned = true

@@ -1,0 +1,23 @@
+schema = 1
+name = "Sight"
+
+[code]
+roots = ["crates", "src", "src-tauri"]
+ignore = ["target", "node_modules", "dist", ".sight", "src-tauri/gen"]
+
+[narrative]
+max_words_node = 250
+max_words_beat = 300
+max_words_feature = 600
+
+[coverage]
+min = 0.90
+
+[vocabulary]
+edge_kinds = [
+  "owns", "calls", "reads", "writes", "emits", "listens",
+  "depends_on", "implements", "renders", "guards",
+  "opens", "asks", "starts", "feeds", "selects",
+  "proposes", "applies", "informs", "loads",
+  "triggers", "gates", "parameterizes",
+]

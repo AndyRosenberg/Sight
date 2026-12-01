@@ -1,0 +1,10 @@
+schema = 1
+id = "cli.main"
+kind = "module"
+title = "Command line"
+summary = "One binary, six verbs."
+tags = ["cli"]
+
+[[anchors]]
+path = "crates/sight-cli/src/main.rs"
+symbol = "function:main"

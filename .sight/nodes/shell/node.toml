@@ -1,0 +1,6 @@
+schema = 1
+id = "shell"
+kind = "domain"
+title = "Shell"
+summary = "Owns the process, windows, and command surface everything else runs inside."
+tags = ["domain", "runtime"]

@@ -1,0 +1,129 @@
+# Narrative Standard
+
+A story is not documentation. It is the argument for why the code has this shape.
+
+If a reader finishes a story and still cannot predict where a bug would come from, the story failed.
+
+## The three shapes
+
+### Node story
+
+Answer three questions, in this order:
+
+1. **What work happens here?** Concrete nouns and verbs. Name the input, the output, the side effect.
+2. **What rule does it enforce?** The boundary it guards, the invariant it maintains, the failure it refuses.
+3. **What breaks if it changes?** The caller, the data, the assumption downstream.
+
+Present tense. 60–220 words. Two to four paragraphs.
+
+### Feature story
+
+Answer four questions:
+
+1. **What was true before?** The world the change walked into.
+2. **What pressure forced a decision?** The bug, constraint, or cost. Be specific.
+3. **What did we choose, and what shape did it produce?** The trade-off, not the diff.
+4. **What does it cost now?** The new invariant, the sharp edge, the thing to watch.
+
+Past tense for what happened; present tense for what is now true. 250–550 words.
+
+### Beat
+
+One moment in the walkthrough. Start in the middle of the action. 90–260 words. A beat may be a single paragraph.
+
+## Voice
+
+- **Name real things.** `Workspace::load`, `map.toml`, 150 ms, `sight check`.
+- **Prefer verbs to nominalizations.** "The loader refuses a partial index," not "The loader performs validation of the index."
+- **Use active voice.** "The reader refetches the node," not "The node is refetched by the reader."
+- **One idea per paragraph.** Two to five sentences.
+- **No adjectives you cannot check.** "Robust", "seamless", and "comprehensive" describe nothing.
+- **No throat-clearing.** Never open with "In this document", "This module is responsible for", or "It is important to note".
+- **No bullet lists in prose.** If the material is genuinely a list, it belongs in TOML, not a story.
+- **No headings in node stories.** Feature stories may use `##` for the four moves.
+
+## The rewrite test
+
+Bad:
+
+> `WorkspaceLoader` is responsible for robustly loading the `.sight` directory and ensuring that all files are seamlessly validated. It leverages the schema module to provide a comprehensive view of the workspace.
+
+Good:
+
+> `Workspace::load` walks `.sight/` once, parses every TOML file, and refuses to return a partial index. A missing anchor does not abort the load; the anchor is marked broken and the map draws it in red. One broken link should never hide the rest of the workspace.
+
+The second version names the function, the failure mode, and the decision. It can be checked against the code.
+
+## Hard budgets
+
+| File | Target | Hard max |
+|---|---:|---:|
+| Node story | 60–220 words | 250 |
+| Beat | 90–260 words | 300 |
+| Feature story | 250–550 words | 600 |
+
+Budgets are configured in `workspace.toml`. A story that needs more room is usually two stories.
+
+## Banned phrases
+
+`sight check` fails on these, case-insensitive:
+
+```text
+is responsible for
+ensures that
+it is important to note
+it's worth noting
+in today's
+under the hood
+at its core
+not just .* but
+delve
+leverage
+utilize
+robust
+seamless
+comprehensive
+facilitates
+orchestrates
+empowers
+crucial
+pivotal
+landscape
+realm
+testament
+navigate the complexities
+```
+
+The list is deliberately blunt. It catches the most common LLM tics and forces a rewrite. Add project-specific tics to `[narrative] banned = [...]` in `workspace.toml`.
+
+## Lint rules
+
+`sight check` enforces:
+
+- word budget per file;
+- banned phrases;
+- no bullet lists in stories;
+- no `TODO`, `TBD`, or `Lorem ipsum`;
+- every `[[link]]` resolves;
+- node stories do not start with "This";
+- em-dash density under two per 100 words (warning);
+- paragraphs under 120 words (warning).
+
+The lint cannot judge whether a story is *true*. That is the human review gate.
+
+## Review gate
+
+Before a feature moves to `review`:
+
+1. Read the feature story aloud. If you stumble, rewrite.
+2. For each changed file, find its anchor and node story. If it has none, either add one or explain why the file is incidental.
+3. Ask: could a new contributor use this map and story to find the likely source of a bug in this change? If not, the story is not done.
+4. Delete any sentence that only restates the code.
+
+## What good looks like
+
+- The first sentence makes a claim.
+- The second sentence supplies the evidence.
+- The last sentence names the cost.
+- A reader can trace every claim to a node or an anchor.
+- Nothing is explained that the code already says more precisely.

@@ -1,0 +1,10 @@
+schema = 1
+id = "core.slice"
+kind = "module"
+title = "Slice"
+summary = "One level, one viewport, one answer."
+tags = ["slice", "viewport"]
+
+[[anchors]]
+path = "crates/sight-core/src/slice.rs"
+symbol = "type:Slice"

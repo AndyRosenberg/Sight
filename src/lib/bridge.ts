@@ -1,0 +1,163 @@
+/**
+ * The one door between the frontend and the model.
+ *
+ * Four questions, no more: what is this workspace, what levels does it
+ * have, what is on screen at a level, and what does one node say. There is
+ * no call that returns the model, which is the point — a view cannot
+ * accidentally depend on a whole-graph payload if the payload does not
+ * exist.
+ *
+ * Two hosts answer these: Tauri IPC in the desktop app, and `sight serve`
+ * in a browser. Same shapes, so there is no web mode to keep in sync.
+ */
+
+export interface WorkspaceInfo {
+  name: string;
+  repo: string;
+  root: string;
+  nodes: number;
+  domains: number;
+  features: { id: string; title: string; objective: string; status: string }[];
+  diagnostics: Diagnostic[];
+  errors: number;
+}
+
+export interface Diagnostic {
+  severity: "error" | "warning" | "info";
+  code: string;
+  file: string | null;
+  message: string;
+}
+
+export interface LevelRow {
+  level: number;
+  nodes: number;
+  edges: number;
+  degree: number;
+  max_degree: number;
+  within_budget: boolean;
+  default: boolean;
+}
+
+export interface SliceNode {
+  id: string;
+  title: string;
+  kind: string;
+  band: "runtime" | "code" | "service";
+  state: "added" | "changed" | "removed" | "unchanged";
+  depth: number;
+  children: number;
+  has_children: boolean;
+  internal: number;
+  /** The primary anchor's path, or empty. Lets a view filter by folder. */
+  path: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SliceEdge {
+  from: string;
+  to: string;
+  kind: string;
+  count: number;
+  state: string;
+}
+
+export interface Slice {
+  level: number;
+  nodes: SliceNode[];
+  edges: SliceEdge[];
+  density: { nodes: number; edges: number; degree: number; max_degree: number; within_budget: boolean };
+  total: number;
+  truncated: boolean;
+  order: string;
+  bounds: { x: number; y: number; w: number; h: number };
+}
+
+export interface Anchor {
+  path: string;
+  symbol: string | null;
+  planned: boolean;
+  lines: [number, number] | null;
+}
+
+export interface NodeDetail {
+  id: string;
+  kind: string;
+  title: string;
+  summary: string;
+  tags: string[];
+  depth: number;
+  story: string;
+  children: { id: string; title: string; kind: string }[];
+  anchors: Anchor[];
+}
+
+export interface SourceFile {
+  path: string;
+  text: string;
+}
+
+/** True when the window is the desktop app rather than a browser tab. */
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+async function call<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (inTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<T>(command, args);
+  }
+  // IPC takes one `query` object; HTTP wants its fields flat. Flattening
+  // here is what keeps the two hosts from needing different call sites.
+  const query = new URLSearchParams();
+  const flat: Record<string, unknown> = { ...args };
+  if (flat.query && typeof flat.query === "object") {
+    Object.assign(flat, flat.query as Record<string, unknown>);
+    delete flat.query;
+  }
+  for (const [key, value] of Object.entries(flat)) {
+    if (value !== undefined && value !== null) query.set(key, String(value));
+  }
+  const response = await fetch(`/api/${command}?${query}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error(body.error ?? response.statusText);
+  }
+  return response.json() as Promise<T>;
+}
+
+export interface SliceQuery {
+  level: number;
+  scope?: string | null;
+  feature?: string | null;
+  limit?: number;
+}
+
+export const workspace = () => call<WorkspaceInfo>("workspace");
+export const levels = () => call<LevelRow[]>("levels");
+export const slice = (query: SliceQuery) => call<Slice>("slice", { query });
+export const node = (id: string) => call<NodeDetail>("node", { id });
+export const source = (path: string) => call<SourceFile>("source", { path });
+
+/**
+ * Opening a folder is the only thing that changes what the window is
+ * looking at. In a browser there is no folder to pick, so the bundle is
+ * whatever `sight serve` was pointed at and these two throw.
+ */
+export const openBundle = (path: string) =>
+  call<WorkspaceInfo>("open_bundle", { path });
+export const initBundle = (path: string) =>
+  call<WorkspaceInfo>("init_bundle", { path });
+export const currentBundle = () => call<string | null>("current_bundle");
+
+/** Where the command line is, and where it would go. */
+export interface CliStatus {
+  found: string | null;
+  target: string;
+  target_on_path: boolean;
+  path_line: string;
+}
+
+export const cliStatus = () => call<CliStatus>("cli_status");
+export const installCli = () => call<CliStatus>("install_cli");

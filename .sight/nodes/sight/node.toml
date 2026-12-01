@@ -1,0 +1,6 @@
+schema = 1
+id = "sight"
+kind = "domain"
+title = "Sight"
+summary = "Reads, validates, and packages the .sight tree for the app, CLI, and agent."
+tags = ["domain", "narrative", "validation"]

@@ -1,0 +1,22 @@
+schema = 1
+
+[[nodes]]
+id = "language.registry"
+
+[[nodes]]
+id = "language.symbols"
+
+[[nodes]]
+id = "language.lsp"
+
+[[edges]]
+from = "language.registry"
+to = "language.symbols"
+kind = "selects"
+label = "grammar per language"
+
+[[edges]]
+from = "language.registry"
+to = "language.lsp"
+kind = "selects"
+label = "server per language"

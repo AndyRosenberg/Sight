@@ -1,0 +1,11 @@
+schema = 1
+id = "map.canvas"
+kind = "module"
+title = "Map canvas"
+summary = "SVG renderer with pan, zoom, focus, and drill-in intents."
+tags = ["map", "svg", "interaction"]
+
+[[anchors]]
+path = "src/lib/map/MapCanvas.svelte"
+symbol = "class:MapCanvas"
+planned = true

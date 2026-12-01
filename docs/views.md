@@ -1,0 +1,183 @@
+# Views
+
+The model is written once. The views are projections of it.
+
+Sight has three layers, and each layer can have more than one view type:
+
+| Layer | v1 view | Later views |
+|---|---|---|
+| Visual | `flow` | `timeline`, `matrix`, then diff, swimlane, tree |
+| Narrative | `prose` | decisions, walkthrough, compare, faq |
+| Code | `source` | diff, blame, references |
+
+A view never owns facts. It reads the same nodes, maps, stories, and anchors. Adding a view type changes the lens, not the model.
+
+## The topology decides the view
+
+A view is not a preference. Each question has a shape, and a projection that does not match the shape produces a hairball.
+
+| Question | Shape | View |
+|---|---|---|
+| What connects to what? | graph | `flow` |
+| What triggers what, and what sits outside? | graph, three bands | `flow` |
+| Which modules read this key? | grid | `matrix` |
+| When do things run, and what overlaps? | schedule | `timeline` |
+
+`flow` draws three bands, derived from node kind: `job` and `script` above, code in the middle, `service` below. Band is a function of kind, so there is nothing to configure and nothing to keep in sync.
+
+`config`, `secret`, and `flag` are cross-cutting. Drawn as boxes they collect every read site as an edge and stop being readable. They appear as a badge on the nodes they affect, and their own view is a `matrix`: rows are keys, columns are modules, a cell is a read site.
+
+`timeline` places `job` nodes on a clock, with duration and overlap. It is the only honest way to show a schedule.
+
+See [the runtime surface](actors.md) for the kinds these views project.
+
+## Why this matters
+
+The top level is visual. You open a feature and see its shape before you read a sentence. The flowchart is the first visual view, not the only one.
+
+The narrative layer is also a view layer. A feature can be read as a story, a decision log, or a guided walkthrough. The prose is the source; the other views arrange it for a different question.
+
+The code layer is the final zoom. It shows the anchored symbol, and it is editable.
+
+## Drill-down
+
+The default window opens on the visual layer. A feature opens its `flow` view; a node opens its `prose` view.
+
+1. **Visual.** See the shape, the changed nodes, and the open decisions.
+2. **Narrative.** Click a node. Read why it exists and what it costs.
+3. **Code.** Click an anchor. Open the symbol, editable.
+
+The breadcrumb keeps the path: `000-base-editor / editor.buffer / Buffer#save`. Back returns one layer, not one page. A node can open in its own window without losing the map.
+
+In live mode, the open view updates as the agent writes. A new node fades in; a changed edge pulses once; a decision badge appears on the node it blocks.
+
+## The view contract
+
+A view is an optional TOML file beside the thing it projects:
+
+```text
+features/000-base-editor/
+├── feature.toml
+├── map.toml
+├── layout.toml
+├── story.md
+├── beats/
+└── views/
+    ├── flow.toml
+    └── decisions.toml
+```
+
+```toml
+schema = 1
+id = "flow"
+layer = "visual"          # visual | narrative | code
+type = "flow"             # registered view type
+title = "Flow"
+source = "map.toml"       # the resource this view projects
+options = { direction = "LR", group_by = "domain", level = "auto" }
+```
+
+- `id` is unique within the feature or node.
+- `layer` and `type` are validated against the view registry.
+- `source` must exist and be compatible with the type. It is relative to the folder that contains `views/`.
+- `options` is type-specific and validated by the type.
+- `level` is `auto` or an integer. `auto` picks the coarsest level inside the density budget. See [levels](levels.md).
+- `filter` is an optional selector, for views that ask a cross-cutting question rather than project a topology. See [selection](selection.md).
+- A missing view file means the default for that layer.
+- An unknown type is a warning and falls back to the default; it is not a broken workspace.
+
+Layout stays separate. `layout.toml` positions a `flow` view and is ignored by views that do not need positions.
+
+## Visual views
+
+### `flow` (v1)
+
+A directed graph of the feature or domain. Nodes are modules, classes, functions, types, variables, and externals. Edges are calls, reads, writes, ownership, and the rest of the vocabulary.
+
+Visual grammar:
+
+- Shape by kind: domain as a rounded container, module as a rectangle, class as a card, function as a pill, type as a hexagon, variable as a small tag, service as a dashed rectangle, job and script as a flag-ended bar.
+- Band by kind: `job` and `script` above, code in the middle, `service` below. Band is a function of kind, so it needs no configuration.
+- Fill by state: added green, changed amber, removed red, unchanged neutral.
+- Edge style by kind: `calls` solid, `reads` dotted, `writes` dashed, `owns` thick, `depends_on` gray, `guards` double, `triggers` bold with an arrowhead, `gates` dotted with a diamond, `parameterizes` thin gray.
+- Badges: beat number, coverage dot, open decision, broken anchor, config or flag read.
+- Zoom: feature → domain → node → symbol. Focus plus context, never the whole graph.
+
+At scale the graph coarsens rather than the model changing. Above the density budget the view draws the next level up, keeps every domain on screen, and says which level it is showing. It never refuses and never silently drops a node. See [levels](levels.md).
+
+### `outline` (v1)
+
+A complete grouped list: domain, then node, with kind, state, health, and the first line of the summary. No layout, one pass over the model, and complete by construction.
+
+It is the whole-application view that survives five thousand nodes, and the fastest way to find something you cannot name. The outline is also the fallback when a flow cannot be laid out inside its budget, so a view never fails to open.
+
+Clicking a node opens the narrative view for that node. Clicking an anchor opens the code view at the symbol. The visual layer is the entry point, not a poster.
+
+### `dsm` (v1)
+
+A Dependency Structure Matrix. The same nodes on both axes, dependencies as cells, bands by domain. Complete, and never an arrow hairball.
+
+Level 1 is a small square — fifteen domains, 225 cells — where the off-diagonal cells are the coupling. At level 2 it is a sparse block matrix. Rows are ordered by domain and then by id, never by degree: a matrix that reorders itself to look tidy cannot be compared with yesterday's.
+
+Direction is the reading. A filled cell below the diagonal means the row depends on a row that comes earlier, which is the ordinary case; a filled cell above it means a dependency on something that comes later, which is where a cycle would be. The diagonal is drawn, because a node that depends on itself is a fact about the system rather than a rendering artifact.
+
+It exists because box-and-arrow is one projection and it is the one that fails first on large systems. A clean system leaves an empty triangle; a tangled one shows a cloud. See [scale](scale.md).
+
+### `matrix` and `timeline`
+
+`matrix` plots two facets against each other: keys against modules for configuration, nodes against features for coverage. It does not roll up, because rolling up "keys against modules" answers nothing, so it keeps a selector and a limit. It is a grid below fifty rows and grouped rows above, because a sparse matrix is mostly empty and a wall of empty cells answers nothing.
+
+`timeline` places `job` nodes on a clock with duration and overlap, and in live mode places the agent's writes in order. A schedule is not a graph.
+
+### Later visual views
+
+- `timeline` — the order in which the agent touched the system. Useful in live mode.
+- `matrix` — dependency or coverage matrix. Useful for finding coupling.
+- `diff` — the change as a graph, with before and after edges.
+- `swimlane` — request or data flow across domains.
+- `tree` — ownership and containment when the graph is too dense.
+
+Each one is a registered type with a schema for its options. None of them require a new file format.
+
+## Narrative views
+
+### `prose` (v1)
+
+The feature story and the node story, plus beats. This is the default narrative view. It is Markdown, anchored by links to nodes and symbols.
+
+### Later narrative views
+
+- `decisions` — the decision log: question, options, choice, rationale, status.
+- `walkthrough` — an ordered path through beats and anchors, with next/previous.
+- `compare` — before and after, side by side, anchored to the same symbols.
+- `faq` — the questions a reviewer actually asks, each answered by a link to a story.
+
+These views arrange existing prose and decisions. They do not generate new claims. If a view needs a sentence that does not exist, the sentence belongs in the story first.
+
+## Code views
+
+`source` is the editable file at an anchor. `diff` and `references` come later. The code view is the only layer that writes source; the visual and narrative views write only `.sight` files.
+
+## View registry
+
+The registry is data, not code branches:
+
+```ts
+type ViewType = {
+  id: string;
+  layer: "visual" | "narrative" | "code";
+  source: "map" | "story" | "feature" | "file";
+  needsLayout: boolean;
+  interactive: boolean;
+};
+```
+
+The app ships `flow`, `prose`, and `source`. Any editor that implements the protocol can ship the same three and add its own.
+
+## Rules
+
+- The visual layer is the default entry point for a feature.
+- A view is deterministic. The same files produce the same picture.
+- The agent writes graph data, prose, and decisions. It never writes SVG, HTML, or view scripts.
+- A view may hide detail, but it may not invent it.
+- Adding a view type is a protocol change, not a fork of the format.

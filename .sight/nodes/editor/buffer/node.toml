@@ -1,0 +1,11 @@
+schema = 1
+id = "editor.buffer"
+kind = "module"
+title = "Buffer"
+summary = "Authoritative text, version, dirty state, and conflict-safe save."
+tags = ["editor", "buffer", "save"]
+
+[[anchors]]
+path = "src/lib/editor/buffer.ts"
+symbol = "class:Buffer"
+planned = true
