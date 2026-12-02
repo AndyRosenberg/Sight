@@ -4,8 +4,19 @@ schema = 1
 id = "ops.check"
 state = "added"
 
+[[nodes]]
+id = "ops.release"
+state = "added"
+
 [[edges]]
 from = "ops.check"
 to = "core.check"
 kind = "triggers"
+state = "added"
+
+[[edges]]
+from = "ops.release"
+to = "core.check"
+kind = "guards"
+label = "runs the checker before it publishes"
 state = "added"

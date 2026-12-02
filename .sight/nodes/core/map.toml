@@ -76,3 +76,12 @@ id = "check-guards-brief"
 from = "core.index"
 to = "core.brief"
 kind = "feeds"
+
+[[nodes]]
+id = "core.layout-flow"
+
+[[edges]]
+from = "core.layout"
+to = "core.layout-flow"
+kind = "owns"
+label = "one of the two modes"

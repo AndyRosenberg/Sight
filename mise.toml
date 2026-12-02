@@ -24,8 +24,8 @@ description = "Run the Sight CLI"
 run = "cargo run -p sight-cli --"
 
 [tasks.fmt]
-description = "Format Rust and frontend code"
-run = "cargo fmt --all && npm run format"
+description = "Format Rust"
+run = "cargo fmt --all"
 
 [tasks.sidecar]
 description = "Stage the CLI beside the app so the bundle can ship it"

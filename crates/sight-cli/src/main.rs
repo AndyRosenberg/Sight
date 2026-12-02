@@ -6,7 +6,7 @@
 
 mod serve;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use sight_core::index::Index;
@@ -91,7 +91,7 @@ Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --prin
     );
 }
 
-fn init(root: &PathBuf) -> Result<()> {
+fn init(root: &Path) -> Result<()> {
     let bundle = sight_core::api::init(root)?;
     println!("wrote {}", bundle.display());
     println!("next: an agent writes nodes/, then `sight check .`");
@@ -122,8 +122,12 @@ fn app(root: PathBuf) -> Result<()> {
 ///
 /// The whole primitive is four verbs over one folder, because the thing it
 /// has to be is cheap enough that an agent starts one without being asked.
-fn session(root: &PathBuf, flags: &Flags) -> Result<()> {
-    let verb = flags.positional.first().map(String::as_str).unwrap_or("show");
+fn session(root: &Path, flags: &Flags) -> Result<()> {
+    let verb = flags
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or("show");
     // A session id is a folder name, so it never contains a separator and it
     // is never `.`. That is the whole rule for telling an id apart from the
     // bundle path, which shares the same positional slot.
@@ -177,21 +181,19 @@ fn session(root: &PathBuf, flags: &Flags) -> Result<()> {
                 }
             }
         }
-        other => anyhow::bail!(
-            "`session {other}` is not a verb; try start, end, show, or diff"
-        ),
+        other => anyhow::bail!("`session {other}` is not a verb; try start, end, show, or diff"),
     }
     Ok(())
 }
 
 /// Hand a coding agent the shape of the work, not the work.
-fn brief(root: &PathBuf, feature: Option<String>) -> Result<()> {
+fn brief(root: &Path, feature: Option<String>) -> Result<()> {
     print!("{}", sight_core::brief::brief(root, feature.as_deref())?);
     Ok(())
 }
 
 /// Scaffold the one folder a person cannot write from memory.
-fn new(root: &PathBuf, flags: &Flags) -> Result<()> {
+fn new(root: &Path, flags: &Flags) -> Result<()> {
     let kind = flags.positional.first().map(String::as_str).unwrap_or("");
     let slug = flags
         .positional
@@ -228,7 +230,10 @@ fn install(flags: &Flags) -> Result<()> {
         None => println!("sight is not on the path"),
     }
     if !status.target_on_path {
-        println!("{} is not searched by your shell. Add this line:", status.target);
+        println!(
+            "{} is not searched by your shell. Add this line:",
+            status.target
+        );
         println!("\n  {}\n", status.path_line);
     } else {
         println!("{} is searched by your shell.", status.target);
@@ -236,7 +241,7 @@ fn install(flags: &Flags) -> Result<()> {
     Ok(())
 }
 
-fn check(root: &PathBuf) -> Result<()> {
+fn check(root: &Path) -> Result<()> {
     let ws = sight_core::open(root)?;
     let domains = ws.nodes.iter().filter(|n| n.depth == 1).count();
     let errors = ws
@@ -277,7 +282,7 @@ fn check(root: &PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn levels(root: &PathBuf) -> Result<()> {
+fn levels(root: &Path) -> Result<()> {
     let ws = sight_core::open(root)?;
     let index = Index::build(&ws);
     println!("level  nodes  edges  degree  hub  default");
@@ -295,12 +300,10 @@ fn levels(root: &PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn view(root: &PathBuf, flags: &Flags) -> Result<()> {
+fn view(root: &Path, flags: &Flags) -> Result<()> {
     let ws = sight_core::open(root)?;
     let index = Index::build(&ws);
-    let level = flags
-        .level
-        .unwrap_or_else(|| level::default_level(&index));
+    let level = flags.level.unwrap_or_else(|| level::default_level(&index));
 
     let feature = flags
         .feature
@@ -350,7 +353,7 @@ fn view(root: &PathBuf, flags: &Flags) -> Result<()> {
     Ok(())
 }
 
-fn nodes(root: &PathBuf) -> Result<()> {
+fn nodes(root: &Path) -> Result<()> {
     let ws = sight_core::open(root)?;
     for node in &ws.nodes {
         println!("{:<9} {:<32} {}", node.kind, node.id, node.title);
@@ -358,12 +361,8 @@ fn nodes(root: &PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn show(root: &PathBuf, flags: &Flags) -> Result<()> {
-    let id = flags
-        .positional
-        .first()
-        .context("sight show <id>")?
-        .clone();
+fn show(root: &Path, flags: &Flags) -> Result<()> {
+    let id = flags.positional.first().context("sight show <id>")?.clone();
     let ws = sight_core::open(root)?;
     let node = ws.node(&id).with_context(|| format!("no node `{id}`"))?;
 

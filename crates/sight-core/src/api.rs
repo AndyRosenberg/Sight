@@ -120,6 +120,10 @@ pub struct BeatInfo {
 pub struct SourceFile {
     pub path: String,
     pub text: String,
+    /// A hash of the bytes the reader is looking at. A save sends it back,
+    /// so a file that changed underneath the editor is refused rather than
+    /// silently overwritten.
+    pub sha: String,
 }
 
 /// What the caller asked for. One struct for both hosts, so a query string
@@ -131,6 +135,8 @@ pub struct SliceQuery {
     pub scope: Option<String>,
     pub feature: Option<String>,
     pub limit: Option<usize>,
+    /// `flow` (default) or `structure`.
+    pub layout: Option<String>,
 }
 
 pub fn edge(repo: &Path, from: &str, to: &str, kind: &str) -> Result<Option<EdgeDetail>> {
@@ -162,12 +168,7 @@ pub fn edge(repo: &Path, from: &str, to: &str, kind: &str) -> Result<Option<Edge
                     kind: e.kind.clone(),
                     label: e.label.clone(),
                     story: e.story.clone(),
-                    declared_in: ws
-                        .root
-                        .join(dir)
-                        .join("map.toml")
-                        .display()
-                        .to_string(),
+                    declared_in: ws.root.join(dir).join("map.toml").display().to_string(),
                 }));
             }
         }
@@ -266,10 +267,7 @@ pub fn session_changed(repo: &Path, id: Option<&str>) -> Result<Vec<String>> {
     let ws = open(repo)?;
     let session = match id {
         Some(id) => ws.session(id).context("no such session")?,
-        None => ws
-            .sessions
-            .last()
-            .context("no sessions in this bundle")?,
+        None => ws.sessions.last().context("no sessions in this bundle")?,
     };
     let Some(base) = &session.base else {
         anyhow::bail!("session `{}` has no base commit", session.id);
@@ -281,7 +279,10 @@ pub fn session_changed(repo: &Path, id: Option<&str>) -> Result<Vec<String>> {
         .output()
         .context("git is not on the path")?;
     if !out.status.success() {
-        anyhow::bail!("git diff failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+        anyhow::bail!(
+            "git diff failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
     }
     Ok(String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -333,9 +334,7 @@ fn next_session_dir(bundle: &Path, title: &str) -> Result<PathBuf> {
 }
 
 fn session_story_stub(title: &str) -> String {
-    format!(
-        "{title}.\n\n## What changed\n\n\n## Why it went that way\n\n\n## What is left\n\n"
-    )
+    format!("{title}.\n\n## What changed\n\n\n## Why it went that way\n\n\n## What is left\n\n")
 }
 
 pub fn open(repo: &Path) -> Result<Workspace> {
@@ -401,6 +400,11 @@ pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
         limit: query.limit.unwrap_or(5_000),
         map: feature.and_then(|f| f.map.as_ref()),
         layout: feature.map(|f| &f.layout),
+        mode: query
+            .layout
+            .as_deref()
+            .and_then(crate::layout::Mode::parse)
+            .unwrap_or_default(),
         ..Request::default()
     };
     Ok(slice::build(&index, &req))
@@ -409,8 +413,8 @@ pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
 pub fn node(repo: &Path, id: &str) -> Result<NodeDetail> {
     let ws = open(repo)?;
     let node = ws.node(id).with_context(|| format!("no node `{id}`"))?;
-    let story = std::fs::read_to_string(ws.root.join(&node.dir).join("story.md"))
-        .unwrap_or_default();
+    let story =
+        std::fs::read_to_string(ws.root.join(&node.dir).join("story.md")).unwrap_or_default();
     let children = ws
         .nodes
         .iter()
@@ -450,7 +454,61 @@ pub fn source(repo: &Path, rel: &str) -> Result<SourceFile> {
         .with_context(|| format!("cannot read {}", full.display()))?;
     Ok(SourceFile {
         path: rel.to_string(),
+        sha: fingerprint(&text),
         text,
+    })
+}
+
+/// A stable, cheap fingerprint of a file's bytes.
+///
+/// Not a security hash: it exists so an editor can tell whether the text it
+/// is showing is still the text on disk. FNV-1a is enough for that and
+/// costs one pass with no dependency.
+fn fingerprint(text: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in text.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x1000_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// A save, as it arrives from an editor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WriteRequest {
+    pub path: String,
+    pub text: String,
+    /// The fingerprint the editor was showing when the buffer was opened.
+    /// An empty string means "I know what I am doing, write it".
+    #[serde(default)]
+    pub expect: String,
+}
+
+/// Save a file, refusing when the buffer is stale.
+///
+/// `expect` is the fingerprint the editor was showing. If the file on disk
+/// has moved on — an agent wrote it, a formatter ran, git checked out a
+/// branch — the write is refused rather than silently discarding whoever
+/// won the race. The caller re-reads and decides.
+pub fn write_file(repo: &Path, rel: &str, text: &str, expect: Option<&str>) -> Result<SourceFile> {
+    let ws = open(repo)?;
+    let full = safe_join(&ws.repo, rel)?;
+
+    let current = std::fs::read_to_string(&full).unwrap_or_default();
+    let now = fingerprint(&current);
+    if let Some(expect) = expect {
+        if !expect.is_empty() && expect != now {
+            // The path is already on screen beside this message, so the
+            // sentence spends its words on what to do instead of on where.
+            anyhow::bail!("changed on disk; reload before saving");
+        }
+    }
+
+    std::fs::write(&full, text).with_context(|| format!("cannot write {}", full.display()))?;
+    Ok(SourceFile {
+        path: rel.to_string(),
+        sha: fingerprint(text),
+        text: text.to_string(),
     })
 }
 
@@ -529,4 +587,9 @@ pub fn init(repo: &Path) -> Result<PathBuf> {
         "# This is a Sight bundle\n\nSight reads this folder; it never writes to it.\nAn agent writes the map, one subject per folder, one concern per file.\n\nStart with `docs/agent-spec.md` in the Sight repository, or run `sight spec`.\n",
     )?;
     Ok(bundle)
+}
+
+/// The typed door to `write_file`, so both hosts deserialize one shape.
+pub fn save(repo: &Path, req: WriteRequest) -> Result<SourceFile> {
+    write_file(repo, &req.path, &req.text, Some(&req.expect))
 }

@@ -1,0 +1,10 @@
+schema = 1
+id = "core.layout-flow"
+kind = "module"
+title = "Flow layout"
+summary = "Ranks every box by how far the data has travelled, so columns read as time."
+tags = ["layout", "flow"]
+
+[[anchors]]
+path = "crates/sight-core/src/layout/flow.rs"
+symbol = "function:place"

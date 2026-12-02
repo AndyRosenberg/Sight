@@ -1,0 +1,90 @@
+name: release
+
+# A release is a folder of files a stranger can run, built by a machine that
+# has never seen this laptop. The app and the CLI are built from the same
+# commit, and the CLI is staged as a sidecar first so the app that ships can
+# run `sight check` on whatever folder it is pointed at.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+          - os: macos-14
+            target: x86_64-apple-darwin
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            patchelf libsoup-3.0-dev build-essential curl wget file
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # The sidecar is a real binary beside the app, so it is built for the
+      # same target and named the way Tauri looks for it.
+      - name: Build the CLI sidecar
+        run: |
+          cargo build --release -p sight-cli --target ${{ matrix.target }}
+          mkdir -p src-tauri/binaries
+          cp target/${{ matrix.target }}/release/sight \
+             src-tauri/binaries/sight-${{ matrix.target }}
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Sight ${{ github.ref_name }}"
+          releaseBody: |
+            The app and the CLI, built from the same commit.
+
+            - **Sight.app** (or `.deb` / `.AppImage`) is the window: map, story, code.
+            - **sight** is the command line: `sight check`, `sight brief`, `sight serve`.
+
+            The version follows the format, not the app. See `docs/release.md`.
+          releaseDraft: true
+          prerelease: false
+          args: --target ${{ matrix.target }}
+
+      # The CLI on its own, because most of what Sight does is useful in a
+      # terminal and an agent does not need a window to read a bundle.
+      - name: Attach the standalone CLI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd target/${{ matrix.target }}/release
+          tar czf sight-${{ matrix.target }}.tar.gz sight
+          gh release upload "${GITHUB_REF_NAME}" \
+            "sight-${{ matrix.target }}.tar.gz" --clobber

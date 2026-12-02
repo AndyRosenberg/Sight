@@ -40,19 +40,31 @@ fn handle(stream: TcpStream, root: &Path) -> Result<()> {
     if request_line.is_empty() {
         return Ok(());
     }
+    // Headers are read for one reason: a save sends a body, and a body has
+    // a length. Everything else here is a GET with nothing after the line.
+    let mut length = 0usize;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
             break;
         }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let mut body = vec![0u8; length];
+    if length > 0 {
+        std::io::Read::read_exact(&mut reader, &mut body)?;
     }
 
     let mut parts = request_line.split_whitespace();
-    let _method = parts.next().unwrap_or("GET");
+    let method = parts.next().unwrap_or("GET");
     let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
 
-    let (status, body) = match route(path, query, root) {
+    let (status, body) = match route(method, path, query, &body, root) {
         Ok(body) => ("200 OK", body),
         Err(e) => (
             "400 Bad Request",
@@ -71,8 +83,14 @@ fn handle(stream: TcpStream, root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn route(path: &str, query: &str, root: &Path) -> Result<String> {
+fn route(method: &str, path: &str, query: &str, body: &[u8], root: &Path) -> Result<String> {
     let q = Query::parse(query);
+    // A write is the only verb that needs a body, and it is the only verb
+    // that is not a GET, so the method is checked once at the top.
+    if method == "POST" && path == "/api/write" {
+        let req: api::WriteRequest = serde_json::from_slice(body).context("bad write body")?;
+        return Ok(serde_json::to_string(&api::save(root, req)?)?);
+    }
     Ok(match path {
         "/api/workspace" => serde_json::to_string(&api::workspace(root)?)?,
         "/api/levels" => serde_json::to_string(&api::levels(root)?)?,
@@ -83,6 +101,7 @@ fn route(path: &str, query: &str, root: &Path) -> Result<String> {
                 scope: q.get("scope"),
                 feature: q.get("feature"),
                 limit: q.get("limit").and_then(|v| v.parse().ok()),
+                layout: q.get("layout"),
             },
         )?)?,
         "/api/node" => {

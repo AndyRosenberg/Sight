@@ -84,8 +84,7 @@ pub fn install(source: &Path, dir: &Path) -> Result<Status> {
     if !source.is_file() {
         anyhow::bail!("{} is not a file", source.display());
     }
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("cannot create {}", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     let link = dir.join(exe_name());
 
     #[cfg(unix)]

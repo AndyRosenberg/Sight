@@ -1,0 +1,62 @@
+name: check
+
+# Every rule the format makes is a test, so this is the job that decides
+# whether a change is allowed to exist. It runs the same two commands a
+# person runs before committing, in the same order, so a green run here and
+# a green run on a laptop mean the same thing.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            patchelf libsoup-3.0-dev build-essential curl wget file
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: The format's own tests
+        run: cargo test --workspace
+
+      - name: Frontend types
+        run: npm run check
+
+      - name: Frontend build
+        run: npm run build
+
+      # The repository describes itself. A commit that breaks its own map is
+      # a commit that has already lied about what it did.
+      - name: This repository passes its own checker
+        run: cargo run -p sight-cli -- check .

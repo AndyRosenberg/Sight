@@ -84,6 +84,9 @@ pub struct Request<'a> {
     pub map: Option<&'a MapGraph>,
     /// Authored positions, which always win over the computed layout.
     pub layout: Option<&'a crate::model::Layout>,
+    /// Which placement to compute. Flow is the default because a picture of
+    /// a program should show the path through it, not the filing system.
+    pub mode: crate::layout::Mode,
 }
 
 impl Default for Request<'_> {
@@ -95,10 +98,10 @@ impl Default for Request<'_> {
             limit: 5_000,
             map: None,
             layout: None,
+            mode: crate::layout::Mode::default(),
         }
     }
 }
-
 
 pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
     let mut coarse = level::coarsen(idx, req.level);
@@ -112,7 +115,9 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
             id == scope || id.starts_with(&format!("{scope}."))
         };
         coarse.nodes.retain(|&i| inside(idx, i));
-        coarse.edges.retain(|e| inside(idx, e.src) && inside(idx, e.dst));
+        coarse
+            .edges
+            .retain(|e| inside(idx, e.src) && inside(idx, e.dst));
         coarse.internal.retain(|(i, _)| inside(idx, *i));
     }
     let total = coarse.nodes.len();
@@ -123,10 +128,20 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
             .unwrap_or(State::Unchanged)
     };
 
-    // Placement is a compound layout: a container is a box around its
-    // children. Authored positions in layout.toml override it, because
+    // Placement. Authored positions in layout.toml override it, because
     // layout never affects meaning and deleting it only changes the picture.
-    let placement = crate::layout::place(idx, &coarse.nodes);
+    let arcs: Vec<(u32, u32)> = coarse.edges.iter().map(|e| (e.src, e.dst)).collect();
+    let placement = crate::layout::place(idx, &coarse.nodes, &arcs, req.mode);
+    // Flow mode drops containers, so the nodes it placed are the nodes to
+    // draw. Structure mode draws everything it was given.
+    if req.mode == crate::layout::Mode::Flow {
+        let keep: std::collections::HashSet<u32> = placement.drawn.iter().copied().collect();
+        coarse.nodes.retain(|i| keep.contains(i));
+        coarse
+            .edges
+            .retain(|e| keep.contains(&e.src) && keep.contains(&e.dst));
+        coarse.internal.retain(|(i, _)| keep.contains(i));
+    }
     let internal: std::collections::HashMap<u32, u32> = coarse.internal.iter().copied().collect();
 
     // Authored positions pin leaves. A container is always derived from its
@@ -278,7 +293,12 @@ fn bounds_of(nodes: &[SliceNode]) -> Rect {
         y1 = y1.max(n.y + n.h);
     }
     if nodes.is_empty() {
-        return Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+        return Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
     }
     Rect {
         x: x0,

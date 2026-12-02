@@ -6,6 +6,7 @@
   import Matrix from "./lib/views/Matrix.svelte";
   import Story from "./lib/panes/Story.svelte";
   import Source from "./lib/panes/Source.svelte";
+  import { Buffer } from "./lib/editor/buffer";
   import FilterBar from "./lib/views/FilterBar.svelte";
   import { pickFolder, folderName } from "./lib/picker";
   import * as nav from "./lib/nav";
@@ -21,10 +22,19 @@
   let rows = $state<LevelRow[]>([]);
   let data = $state<Slice | null>(null);
   let detail = $state<NodeDetail | null>(null);
-  let file = $state<{ path: string; symbol: string | null; text: string } | null>(null);
+  let file = $state<Buffer | null>(null);
+  /** The anchor the reader clicked in a story, which outranks the node's own. */
+  let opened = $state<{ path: string; symbol: string | null } | null>(null);
   let error = $state<string | null>(null);
 
   let view = $state<View>("flow");
+  let layout = $state<"flow" | "structure">("flow");
+  /** Width of the reading pane. Remembered, because a reader's preference
+   *  about how much code they want to see does not change between visits. */
+  let paneWidth = $state(440);
+  /** True while the splitter is held, so the whole window can stop
+   *  selecting text: a drag that highlights half the map is not a resize. */
+  let dragging = $state(false);
   let pane = $state<Pane>("story");
   let level = $state(1);
   let scope = $state<string | null>(null);
@@ -36,6 +46,32 @@
   let sessions = $state<SessionInfo[]>([]);
   let openSession = $state<string | null>(null);
 
+  /** The pane can be wide, but never wider than the window can pay for. */
+  function setPaneWidth(next: number) {
+    const ceiling = Math.max(320, Math.round(window.innerWidth - 420));
+    paneWidth = Math.min(ceiling, Math.max(300, Math.round(next)));
+    try {
+      localStorage.setItem("sight.paneWidth", String(paneWidth));
+    } catch {
+      // A blocked storage API is not a reason to lose the drag.
+    }
+  }
+
+  function startDrag(e: PointerEvent) {
+    e.preventDefault();
+    dragging = true;
+    const startX = e.clientX;
+    const startWidth = paneWidth;
+    const move = (ev: PointerEvent) => setPaneWidth(startWidth - (ev.clientX - startX));
+    const stop = () => {
+      dragging = false;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  }
+
   const activeSession = $derived(sessions.find((s) => s.status === "active") ?? null);
   const session = $derived(sessions.find((s) => s.id === openSession) ?? null);
 
@@ -46,6 +82,7 @@
     node: selected,
     view,
     pane,
+    layout,
     edge: edgeKey,
   });
   /** Node ids the filter bar matched, or null when nothing is filtered. */
@@ -59,6 +96,8 @@
 
   async function boot() {
     try {
+      const saved = Number(localStorage.getItem("sight.paneWidth"));
+      if (saved) setPaneWidth(saved);
       if (api.inTauri) bundle = await api.currentBundle();
       // The URL is the subject. A second window opens with `?node=…`, and
       // a screenshot can ask for the same thing a click would.
@@ -67,6 +106,7 @@
       scope = start.scope;
       view = start.view;
       pane = start.pane;
+      layout = start.layout;
 
       info = await api.workspace();
       rows = await api.levels();
@@ -77,8 +117,6 @@
 
       if (start.edge) await readEdge(start.edge, false);
       if (start.node) await apply(start, false);
-      const anchor = detail?.anchors?.[0];
-      if (start.pane === "code" && anchor) await open(anchor.path, anchor.symbol ?? null);
     } catch (e) {
       // A folder with no bundle is not a failure, it is the first screen.
       // The desktop app can open another folder from here; a browser tab
@@ -142,6 +180,7 @@
     scope = next.scope;
     view = next.view;
     pane = next.pane;
+    layout = next.layout;
     if (next.edge !== edgeKey) {
       edgeKey = next.edge;
       if (next.edge) await readEdge(next.edge, false);
@@ -149,6 +188,7 @@
     }
     if (next.node !== selected) {
       selected = next.node;
+      opened = null;
       await read(next.node);
     }
     nav.write(next, push);
@@ -174,12 +214,13 @@
 
   async function reload() {
     const feature = info?.features[0]?.id;
-    data = await api.slice({ level, feature, scope });
+    data = await api.slice({ level, feature, scope, layout });
   }
 
   $effect(() => {
     void level;
     void scope;
+    void layout;
     if (info) reload().catch((e) => (error = String(e)));
   });
 
@@ -213,6 +254,7 @@
   }
 
   async function select(id: string) {
+    opened = null;
     await apply({ ...subject, node: id, edge: null, pane: "story" });
   }
 
@@ -229,15 +271,35 @@
     });
   }
 
-  async function open(path: string, symbol: string | null) {
-    try {
-      const result = await api.source(path);
-      file = { path, symbol, text: result.text };
-    } catch (e) {
-      // A planned anchor points at a file that does not exist yet. Saying
-      // so is more useful than an error toast.
-      file = { path, symbol, text: `// ${path}\n//\n// Not written yet. This anchor is marked planned.\n` };
+  /**
+   * What the code tab is looking at, which is a function of the selection
+   * rather than a leftover from the last file anyone opened.
+   *
+   * A node has anchors; the first is its home. Clicking an anchor inside a
+   * story overrides that for as long as the node stays selected, so a
+   * second anchor opens without the first one being lost.
+   */
+  const codeTarget = $derived(opened ?? detail?.anchors?.[0] ?? null);
+
+  async function loadFile(path: string, symbol: string | null) {
+    file = await Buffer.open(path, symbol);
+  }
+
+  // The code tab follows the selection, including while it is not the tab
+  // on screen: clicking Loader and then Code has to show Loader.
+  $effect(() => {
+    const target = codeTarget;
+    if (!target) {
+      if (!file) return;
+      file = null;
+      return;
     }
+    if (file && file.path === target.path && file.symbol === target.symbol) return;
+    void loadFile(target.path, target.symbol ?? null);
+  });
+
+  async function open(path: string, symbol: string | null) {
+    opened = { path, symbol };
     await apply({ ...subject, pane: "code" }, false);
   }
 
@@ -306,7 +368,7 @@
   boot();
 </script>
 
-<div class="app" onkeydown={onKey} role="presentation">
+<div class="app" class:dragging onkeydown={onKey} role="presentation">
   <header>
     <div class="brand">
       <span class="mark">◑</span>
@@ -373,6 +435,22 @@
       {/if}
       {#if info && info.errors > 0}
         <span class="bad">{info.errors} errors</span>
+      {/if}
+      {#if view === "flow"}
+        <div class="tabs layout" title="How the boxes are arranged">
+          <button
+            data-on={layout === "flow"}
+            onclick={() => apply({ ...subject, layout: "flow" }, false)}
+          >
+            pipeline
+          </button>
+          <button
+            data-on={layout === "structure"}
+            onclick={() => apply({ ...subject, layout: "structure" }, false)}
+          >
+            domains
+          </button>
+        </div>
       {/if}
       <div class="tabs">
         <button data-on={view === "flow"} onclick={() => apply({ ...subject, view: "flow" }, false)}>
@@ -453,7 +531,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
         <FilterBar {data} {match} onchange={(next) => (match = next)} />
         <div class="canvas">
           {#if view === "flow"}
-            <Flow {data} {selected} {match} onselect={select} ondrill={drill} onedge={selectEdge} />
+            <Flow {data} {selected} {match} {layout} onselect={select} ondrill={drill} onedge={selectEdge} />
           {:else if view === "dsm"}
             <Matrix {data} {selected} {match} onselect={select} ondrill={drill} />
           {:else}
@@ -462,7 +540,25 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
         </div>
       </section>
 
-      <aside>
+      <!-- A drag handle, because the pane is a reader's instrument: the
+           story is narrow and the code is wide, and which one you want
+           changes with what you are doing. Double-click resets. -->
+      <div
+        class="splitter"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the reading pane"
+        aria-valuenow={Math.round(paneWidth)}
+        tabindex="0"
+        onpointerdown={startDrag}
+        ondblclick={() => setPaneWidth(440)}
+        onkeydown={(e) => {
+          if (e.key === "ArrowLeft") setPaneWidth(paneWidth + 40);
+          else if (e.key === "ArrowRight") setPaneWidth(paneWidth - 40);
+        }}
+      ></div>
+
+      <aside style="width: {paneWidth}px">
         <div class="ptabs">
           {#if session}
             <button
@@ -506,7 +602,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
             </div>
           {/if}
         {:else if file}
-          <Source path={file.path} symbol={file.symbol} text={file.text} />
+          <Source buffer={file} />
         {/if}
       </aside>
     </main>
@@ -763,6 +859,16 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     color: var(--ink);
     box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
   }
+  .tabs.layout {
+    margin-right: 6px;
+    background: transparent;
+    border: 1px solid var(--line);
+  }
+  .tabs.layout button[data-on="true"] {
+    background: var(--paper-sunken);
+    box-shadow: none;
+    color: var(--ink);
+  }
   .ptabs button:disabled {
     opacity: 0.4;
   }
@@ -788,10 +894,35 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     min-width: 0;
   }
 
+  .dragging {
+    cursor: col-resize;
+    user-select: none;
+  }
+  .dragging :global(*) {
+    cursor: col-resize !important;
+  }
+
+  .splitter {
+    width: 9px;
+    touch-action: none;
+    user-select: none;
+    flex: none;
+    cursor: col-resize;
+    background: var(--line);
+    background-clip: content-box;
+    padding: 0 3px;
+    border: none;
+    transition: background 120ms;
+  }
+  .splitter:hover,
+  .splitter:focus-visible {
+    background: var(--accent);
+    outline: none;
+  }
+
   aside {
     display: flex;
     flex-direction: column;
-    width: 440px;
     flex: none;
     border-left: 1px solid var(--line);
     background: var(--paper);

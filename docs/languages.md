@@ -20,19 +20,25 @@ Fifteen programming languages plus markup and config.
 | 2 | TypeScript | `lang-javascript` | tree-sitter-typescript | typescript-language-server | prettier | 1 |
 | 3 | JavaScript | `lang-javascript` | tree-sitter-javascript | typescript-language-server | prettier | 1 |
 | 4 | Python | `lang-python` | tree-sitter-python | pyright / basedpyright | ruff | 1 |
-| 5 | Go | `lang-go` | tree-sitter-go | gopls | gofmt | 2 |
+| 5 | Go | `legacy-modes/go` | tree-sitter-go | gopls | gofmt | 2 |
 | 6 | C | `lang-cpp` | tree-sitter-c | clangd | clang-format | 2 |
 | 7 | C++ | `lang-cpp` | tree-sitter-cpp | clangd | clang-format | 2 |
 | 8 | Java | `lang-java` | tree-sitter-java | jdtls | google-java-format | 2 |
-| 9 | Ruby | `lang-ruby` | tree-sitter-ruby | ruby-lsp / solargraph | rubocop | 1 |
+| 9 | Ruby | `legacy-modes/ruby` | tree-sitter-ruby | ruby-lsp / solargraph | rubocop | 1 |
 | 10 | C# | community | tree-sitter-c-sharp | OmniSharp / Roslyn | dotnet format | 3 |
-| 11 | PHP | `lang-php` | tree-sitter-php | intelephense / phpactor | php-cs-fixer | 3 |
+| 11 | PHP | `legacy-modes/php` | tree-sitter-php | intelephense / phpactor | php-cs-fixer | 3 |
 | 12 | Swift | community | tree-sitter-swift | sourcekit-lsp | swift-format | 3 |
 | 13 | Kotlin | community | tree-sitter-kotlin | kotlin-language-server | ktfmt | 3 |
 | 14 | Scala | community | tree-sitter-scala | metals | scalafmt | 3 |
-| 15 | SQL | `lang-sql` | tree-sitter-sql | sqls | sqlfluff | 3 |
+| 15 | SQL | `legacy-modes/sql` | tree-sitter-sql | sqls | sqlfluff | 3 |
 
 Markup and config: HTML, CSS, JSON, YAML, TOML, Markdown, Shell, Dockerfile. Highlighting is expected; symbols are file-level unless a grammar is trivial.
+
+## What 0.1 ships
+
+Highlighting is real for Rust, TypeScript, JavaScript, Python, C, C++, Java, Go, Ruby, JSON, TOML, YAML and Shell. Anything else opens as plain text, which is honest: a wrong grammar colours the code wrong and teaches the reader to trust colour that means nothing.
+
+Symbols are still a substring search for a declaration keyword followed by the name. That is the next layer to replace, and `docs/release.md` carries it as a 0.3 item rather than a 0.1 one, because a substring that misses a symbol shows the file instead of failing — which is the fallback the format already promises.
 
 ## Tiers
 

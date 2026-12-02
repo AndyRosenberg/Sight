@@ -88,7 +88,9 @@ fn codes(fixture: &Fixture) -> Vec<(Severity, &'static str)> {
 }
 
 fn has(fixture: &Fixture, severity: Severity, code: &str) -> bool {
-    codes(fixture).iter().any(|(s, c)| *s == severity && *c == code)
+    codes(fixture)
+        .iter()
+        .any(|(s, c)| *s == severity && *c == code)
 }
 
 #[test]
@@ -165,7 +167,10 @@ fn a_banned_phrase_is_an_error_not_a_suggestion() {
     f.file("src/a.rs")
         .node("a", "domain", None)
         .node("a.one", "module", Some("src/a.rs"));
-    f.story("a.one", "This module is responsible for keeping the buffer honest.\n");
+    f.story(
+        "a.one",
+        "This module is responsible for keeping the buffer honest.\n",
+    );
 
     assert!(has(&f, Severity::Error, "prose.banned"));
 }
@@ -220,6 +225,7 @@ fn a_slice_puts_children_inside_their_parent() {
             scope: None,
             feature: None,
             limit: None,
+            layout: Some("structure".into()),
         },
     )
     .unwrap();
@@ -243,7 +249,9 @@ fn a_slice_puts_children_inside_their_parent() {
 #[test]
 fn a_leaf_carries_the_path_its_story_talks_about() {
     let f = Fixture::new("path");
-    f.file("src/a.rs").node("a", "domain", None).node("a.one", "module", Some("src/a.rs"));
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"));
 
     let slice = api::slice(
         f.repo(),
@@ -252,6 +260,7 @@ fn a_leaf_carries_the_path_its_story_talks_about() {
             scope: Some("a".into()),
             feature: None,
             limit: None,
+            layout: Some("structure".into()),
         },
     )
     .unwrap();
@@ -268,7 +277,10 @@ fn a_leaf_carries_the_path_its_story_talks_about() {
 fn a_story_that_opens_with_a_formula_is_an_error() {
     let f = Fixture::new("lede");
     f.node("a", "domain", None);
-    f.story("a", "This module explains what the part does and why it exists.\n");
+    f.story(
+        "a",
+        "This module explains what the part does and why it exists.\n",
+    );
 
     let diags = api::workspace(f.repo()).unwrap().diagnostics;
     assert!(
@@ -318,11 +330,17 @@ fn a_named_edge_needs_its_story() {
     );
 
     let diags = api::workspace(f.repo()).unwrap().diagnostics;
-    assert!(diags.iter().any(|d| d.code == "edge.no_story"), "{diags:#?}");
+    assert!(
+        diags.iter().any(|d| d.code == "edge.no_story"),
+        "{diags:#?}"
+    );
 
     f.file(".sight/nodes/a/edges/one-calls-two.md");
     let diags = api::workspace(f.repo()).unwrap().diagnostics;
-    assert!(!diags.iter().any(|d| d.code == "edge.no_story"), "{diags:#?}");
+    assert!(
+        !diags.iter().any(|d| d.code == "edge.no_story"),
+        "{diags:#?}"
+    );
 }
 
 #[test]
@@ -377,5 +395,43 @@ fn a_closed_session_without_a_story_is_a_warning() {
     .unwrap();
 
     let diags = api::workspace(f.repo()).unwrap().diagnostics;
-    assert!(diags.iter().any(|d| d.code == "session.no_story"), "{diags:#?}");
+    assert!(
+        diags.iter().any(|d| d.code == "session.no_story"),
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn a_bundle_with_no_nodes_still_answers_every_question() {
+    // The first thing a stranger sees is an empty repository: `sight init`
+    // writes a workspace file and nothing else. Every door has to open onto
+    // an empty room rather than onto a panic, because a crash here is the
+    // difference between "nothing is mapped yet" and "this app is broken".
+    let f = Fixture::new("empty");
+
+    let ws = api::workspace(f.repo()).unwrap();
+    assert!(ws.diagnostics.is_empty(), "{:#?}", ws.diagnostics);
+
+    let slice = api::slice(f.repo(), api::SliceQuery::default()).unwrap();
+    assert!(slice.nodes.is_empty());
+    assert!(slice.edges.is_empty());
+    assert_eq!(slice.bounds.w, 0.0);
+    assert_eq!(slice.bounds.h, 0.0);
+    assert_eq!(slice.total, 0);
+
+    // Structure mode asks a different layout the same empty question.
+    let structural = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            layout: Some("structure".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(structural.nodes.is_empty());
+
+    assert!(api::sessions(f.repo()).unwrap().is_empty());
+
+    // And a node nobody has written is an error rather than a panic.
+    assert!(api::node(f.repo(), "nothing.here").is_err());
 }

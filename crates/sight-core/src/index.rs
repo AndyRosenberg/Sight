@@ -89,8 +89,10 @@ pub struct Index {
 
 impl Index {
     pub fn build(ws: &Workspace) -> Index {
-        let mut idx = Index::default();
-        idx.edge_kinds = ws.vocabulary.edge_kinds.clone();
+        let mut idx = Index {
+            edge_kinds: ws.vocabulary.edge_kinds.clone(),
+            ..Index::default()
+        };
         for kind in NodeKind::ALL {
             idx.edge_kinds.push(kind.as_str().to_string());
         }
@@ -157,10 +159,8 @@ impl Index {
         // Edges, from both feature maps and domain maps, deduplicated.
         let mut seen = std::collections::HashSet::new();
         let mut push = |e: &Edge, idx: &mut Index| {
-            let (Some(&src), Some(&dst)) = (
-                slot.get(e.from.as_str()),
-                slot.get(e.to.as_str()),
-            ) else {
+            let (Some(&src), Some(&dst)) = (slot.get(e.from.as_str()), slot.get(e.to.as_str()))
+            else {
                 return;
             };
             if src == dst {
@@ -216,7 +216,10 @@ impl Index {
     }
 
     pub fn edge_kind_name(&self, code: u8) -> &str {
-        self.edge_kinds.get(code as usize).map(String::as_str).unwrap_or("calls")
+        self.edge_kinds
+            .get(code as usize)
+            .map(String::as_str)
+            .unwrap_or("calls")
     }
 
     /// Look up a node by id. Linear over the arena, which is fine because

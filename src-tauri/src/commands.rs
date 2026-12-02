@@ -62,6 +62,18 @@ pub fn source(root: State<Root>, path: String) -> Result<api::SourceFile, String
     api::source(&root.get()?, &path).map_err(|e| format!("{e:#}"))
 }
 
+/// Saving is the one write in the app, and it carries the fingerprint of
+/// what the editor was showing so a file that moved underneath is refused.
+#[tauri::command]
+pub fn write_file(
+    root: State<Root>,
+    path: String,
+    text: String,
+    expect: Option<String>,
+) -> Result<api::SourceFile, String> {
+    api::write_file(&root.get()?, &path, &text, expect.as_deref()).map_err(|e| format!("{e:#}"))
+}
+
 /// One connection and its story. Asked for on click, not carried on the
 /// slice, because a slice is drawn once and an edge is read once.
 #[tauri::command]

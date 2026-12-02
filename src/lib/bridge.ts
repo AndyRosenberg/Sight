@@ -122,7 +122,16 @@ export interface SessionInfo {
 export interface SourceFile {
   path: string;
   text: string;
+  /** Fingerprint of the bytes shown. A save sends it back as `expect`. */
+  sha: string;
 }
+
+/**
+ * The commands that write, and the route each one is. Everything else is a
+ * question and goes in a query string; a save carries a body, because a
+ * file is not a parameter.
+ */
+const WRITES = new Map([["write_file", "write"]]);
 
 /** True when the window is the desktop app rather than a browser tab. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -131,6 +140,23 @@ async function call<T>(command: string, args: Record<string, unknown> = {}): Pro
   if (inTauri) {
     const { invoke } = await import("@tauri-apps/api/core");
     return invoke<T>(command, args);
+  }
+  // A save is the one call that carries a body rather than a query, so it
+  // is the one call whose route is not its command name. Keeping that fact
+  // here is what lets both hosts be an implementation detail of this
+  // function instead of a difference its callers have to know about.
+  const route = WRITES.get(command);
+  if (route) {
+    const response = await fetch(`/api/${route}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(args),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(body.error ?? response.statusText);
+    }
+    return response.json() as Promise<T>;
   }
   // IPC takes one `query` object; HTTP wants its fields flat. Flattening
   // here is what keeps the two hosts from needing different call sites.
@@ -156,6 +182,8 @@ export interface SliceQuery {
   scope?: string | null;
   feature?: string | null;
   limit?: number;
+  /** `flow` ranks by data flow; `structure` nests by domain. */
+  layout?: "flow" | "structure";
 }
 
 export const workspace = () => call<WorkspaceInfo>("workspace");
@@ -163,6 +191,14 @@ export const levels = () => call<LevelRow[]>("levels");
 export const slice = (query: SliceQuery) => call<Slice>("slice", { query });
 export const node = (id: string) => call<NodeDetail>("node", { id });
 export const source = (path: string) => call<SourceFile>("source", { path });
+
+/**
+ * A save carries the fingerprint it was opened with, so a file that moved
+ * on disk is refused rather than overwritten. `expect: ""` means the editor
+ * has decided to write anyway.
+ */
+export const writeFile = (path: string, text: string, expect: string) =>
+  call<SourceFile>("write_file", { path, text, expect });
 export const edge = (from: string, to: string, kind: string) =>
   call<EdgeDetail | null>("edge", { from, to, kind });
 export const sessions = () => call<SessionInfo[]>("sessions");

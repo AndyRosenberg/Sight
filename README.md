@@ -4,7 +4,21 @@ See the shape of the code before you read it.
 
 Sight is a desktop workspace for understanding a codebase at three layers: a visual map of the system, the story of why it is shaped that way, and the source itself. The map is the front door. Narratives live in `.sight/` as plain files beside the code — not as comments inside it. While an agent works, the map updates live and decisions surface as files.
 
-Status: pre-alpha, but it runs. The desktop app opens a repository, draws the whole system as a flow, a matrix, or a list, and drills from a box to its story to the anchored code.
+Status: `0.1`, and it runs. The desktop app opens a repository, draws the system as a pipeline, and drills from a box to its story to the code underneath — where you can edit and save, and the app refuses to overwrite a file that moved while you were reading it.
+
+## What it looks like
+
+The map is a pipeline: data enters at the top and every column is a later moment. Colour is the domain, because the pipeline decides where a box goes and the domain is what you would otherwise lose.
+
+![The whole system as a flow](docs/images/map.png)
+
+Click a box and its story opens beside the map. The story says why the shape is that shape; the anchors at the bottom are the files that make it true.
+
+![A story beside its map](docs/images/story.png)
+
+Click an anchor and the code opens at the symbol, not at line one. `⌘S` saves. If an agent rewrote the file while you were reading it, the save is refused and `reload` is offered instead.
+
+![The code pane, open at an anchor](docs/images/code.png)
 
 ## Run it
 

@@ -8,8 +8,11 @@
     onselect,
     ondrill,
     onedge,
+    layout = "flow",
   }: {
     data: Slice;
+    /** `flow` reads as a pipeline, `structure` as a filing system. */
+    layout?: "flow" | "structure";
     selected?: string | null;
     /** Ids a filter matched. Everything else dims but stays on screen. */
     match?: Set<string> | null;
@@ -91,20 +94,27 @@
     dragging = false;
   }
 
+  /**
+   * Edges leave the bottom and enter the top, because a rank is a moment:
+   * time runs down the page, so a line that runs down the page is a line
+   * that runs forward. A connection that goes backwards — a cycle, or two
+   * nodes in the same rank — loops out to the side, where it reads as an
+   * aside rather than as a step.
+   */
   function edgePath(from: SliceNode, to: SliceNode) {
-    const x1 = from.x + from.w;
-    const y1 = from.y + from.h / 2;
-    const x2 = to.x;
-    const y2 = to.y + to.h / 2;
-    if (x2 > x1 + 24) {
-      const d = Math.max(30, (x2 - x1) / 2);
-      return `M${x1},${y1} C${x1 + d},${y1} ${x2 - d},${y2} ${x2},${y2}`;
+    const x1 = from.x + from.w / 2;
+    const y1 = from.y + from.h;
+    const x2 = to.x + to.w / 2;
+    const y2 = to.y;
+    if (y2 > y1 + 16) {
+      const d = Math.max(24, (y2 - y1) * 0.45);
+      return `M${x1},${y1} C${x1},${y1 + d} ${x2},${y2 - d} ${x2},${y2}`;
     }
-    // Backwards or same column: loop under, so two-way pairs stay legible.
-    const dip = Math.max(y1, y2) + 34;
-    const sx = from.x + from.w / 2;
-    const ex = to.x + to.w / 2;
-    return `M${sx},${from.y + from.h} C${sx},${dip} ${ex},${dip} ${ex},${to.y + to.h}`;
+    // Sideways or backwards: bow out to the right of both boxes.
+    const bow = Math.max(from.x + from.w, to.x + to.w) + 36;
+    const sy = from.y + from.h / 2;
+    const ey = to.y + to.h / 2;
+    return `M${from.x + from.w},${sy} C${bow},${sy} ${bow},${ey} ${to.x + to.w},${ey}`;
   }
 
   // A container whose children are already on screen is a group, not a
@@ -117,6 +127,30 @@
 
   const stateColor = (s: string) =>
     s === "added" ? "var(--accent)" : s === "changed" ? "var(--warn)" : "var(--line)";
+
+  /**
+   * Domains survive the flow layout as hue.
+   *
+   * The pipeline decides where a box goes, which is the point, but a reader
+   * still wants to know that four of these are the core and three are the
+   * window. A fixed palette indexed by the sorted domain list means the
+   * same domain is the same colour on every level and in every session —
+   * a colour that moved would be worse than no colour.
+   */
+  const DOMAIN_HUES = [212, 28, 148, 280, 96, 340, 190, 52];
+  const domainOf = (id: string) => id.split(".")[0];
+  const domains = $derived([...new Set(data.nodes.map((n) => domainOf(n.id)))].sort());
+  const domainHue = (id: string) => DOMAIN_HUES[domains.indexOf(domainOf(id)) % DOMAIN_HUES.length];
+
+  /** A box nothing points at and which points at nothing is not a step. */
+  const linked = $derived.by(() => {
+    const set = new Set<string>();
+    for (const e of data.edges) {
+      set.add(e.from);
+      set.add(e.to);
+    }
+    return set;
+  });
 </script>
 
 <div
@@ -222,10 +256,15 @@
 
       {#each data.nodes.filter((n) => n.children === 0) as n (n.id)}
         {@const expandable = isDoor(n)}
+        {@const lonely = layout === "flow" && !linked.has(n.id)}
         <g
           class="node"
           class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
           class:selected={selected === n.id}
+          class:lonely
+          style:--dom={layout === "flow" && n.depth > 1
+            ? `hsl(${domainHue(n.id)} 34% 44%)`
+            : "var(--line)"}
           role="button"
           tabindex="0"
           onpointerdown={(e) => e.stopPropagation()}
@@ -244,7 +283,13 @@
           {/if}
           <text class="label" x={n.x + 12} y={n.y + 19}>{n.title}</text>
           <text class="sub" x={n.x + 12} y={n.y + 35}>
-            {n.kind}{n.internal > 0 ? ` · ${n.internal} inside` : ""}
+            {#if layout === "flow" && n.depth > 1}
+              <tspan class="dom">{domainOf(n.id)}</tspan>
+              <tspan> · {n.kind}</tspan>
+            {:else}
+              {n.kind}
+            {/if}
+            {n.internal > 0 ? ` · ${n.internal} inside` : ""}
           </text>
           {#if expandable}
             <g
@@ -352,10 +397,19 @@
   }
 
   .box {
+    fill: color-mix(in srgb, var(--dom, var(--line)) 5%, var(--paper-raised));
+    stroke: var(--line);
+    stroke-width: 1;
+  }
+  .lonely .box {
+    stroke-dasharray: 3 3;
     fill: var(--paper-raised);
-    stroke: var(--line-strong);
-    stroke-width: 1.2;
-    transition: stroke 140ms, fill 140ms;
+  }
+  .lonely .label {
+    fill: var(--muted);
+  }
+  .sub .dom {
+    fill: var(--dom, var(--muted));
   }
   .node:hover .box {
     stroke: var(--accent);

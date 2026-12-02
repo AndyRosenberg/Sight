@@ -1,0 +1,16 @@
+schema = 1
+id = "ops.release"
+kind = "job"
+title = "Release"
+summary = "Builds the app and the CLI for three targets on a tag."
+
+[[anchors]]
+path = ".github/workflows/release.yml"
+symbol = "decl:release"
+
+[job]
+trigger = "tag:v*"
+runs = "core.install"
+idempotent = false
+timeout = "30m"
+on_failure = "no release"

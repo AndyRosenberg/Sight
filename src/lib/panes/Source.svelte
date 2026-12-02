@@ -1,40 +1,65 @@
 <script lang="ts">
-  import { highlight, findAnchor } from "../highlight";
+  /**
+   * The code pane: a header that says what is open and whether it is saved,
+   * and a buffer underneath.
+   *
+   * The header owns the buttons because the buttons belong to the pane, not
+   * to the text: `⌘S` lives in the buffer, "save" lives here, and both call
+   * the same function so there is one save path and one place to see its
+   * state.
+   */
+  import Editor from "../editor/Editor.svelte";
+  import { findAnchor } from "../editor/anchor";
+  import type { Buffer } from "../editor/buffer";
 
-  let {
-    path,
-    symbol,
-    text,
-  }: { path: string; symbol: string | null; text: string } = $props();
+  let { buffer }: { buffer: Buffer } = $props();
 
-  const lines = $derived(highlight(text));
-  const anchorLine = $derived(findAnchor(lines, symbol));
-  let body = $state<HTMLElement | null>(null);
+  type Status = "clean" | "dirty" | "saving" | "saved";
+  let status = $state<Status>("clean");
+  let message = $state<string | null>(null);
+  let editor = $state<{ actions: { save: () => void; revert: () => void } } | null>(null);
 
-  $effect(() => {
-    if (!anchorLine || !body) return;
-    // One scroll container holds the gutter and the text, so this scrolls
-    // both. Two containers would drift apart on every wheel event.
-    const target = body.querySelector<HTMLElement>(`[data-line="${anchorLine}"]`);
-    if (target) body.scrollTop = target.offsetTop - body.clientHeight / 3;
-  });
+  const anchorLine = $derived(findAnchor(buffer.baseline, buffer.symbol));
+  const lines = $derived(buffer.baseline.split("\n").length);
+
+  function onstatus(next: Status, note?: string) {
+    status = next;
+    if (note) message = note;
+    else if (next !== "dirty") message = null;
+  }
 </script>
 
 <div class="source">
   <header>
-    <span class="path">{path}</span>
-    {#if symbol}<span class="sym">{symbol}</span>{/if}
-    <span class="meta">{lines.length} lines</span>
+    <span class="path">{buffer.path}</span>
+    <!-- A failure is worth more room than a label; the symbol is already
+         in the tab and in the code the failure is about. -->
+    {#if buffer.symbol && !message}<span class="sym">{buffer.symbol}</span>{/if}
+    <span class="meta">
+      {#if message}
+        <span class="warn" title={message}>{message}</span>
+      {:else if status === "dirty"}
+        <span class="dirty">unsaved</span>
+      {:else if status === "saving"}
+        <span class="muted">saving…</span>
+      {:else if status === "saved"}
+        <span class="muted">saved</span>
+      {:else}
+        <span class="muted">{lines} lines</span>
+      {/if}
+    </span>
+    <button
+      class="act"
+      onclick={() => editor?.actions.revert()}
+      title={status === "dirty" ? "Discard changes" : "Read the file again from disk"}
+    >
+      {status === "dirty" ? "revert" : "reload"}
+    </button>
+    <button class="act primary" onclick={() => editor?.actions.save()} title="Save (⌘S)">
+      save
+    </button>
   </header>
-  <div class="code scroll" bind:this={body}>
-    <div class="gutter">
-      {#each lines as line (line.number)}
-        <div data-line={line.number} class:at={line.number === anchorLine}>{line.number}</div>
-      {/each}
-    </div>
-    <!-- eslint-disable-next-line svelte/no-at-html-tags -- tokenizer escapes every token -->
-    <pre>{@html lines.map((l) => `<span class="${l.number === anchorLine ? "at" : ""}">${l.html}</span>`).join("\n")}</pre>
-  </div>
+  <Editor bind:this={editor} {buffer} {anchorLine} {onstatus} />
 </div>
 
 <style>
@@ -47,9 +72,9 @@
 
   header {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 10px;
-    padding: 10px 16px;
+    padding: 8px 12px 8px 16px;
     border-bottom: 1px solid var(--line);
     background: var(--paper-raised);
   }
@@ -57,70 +82,55 @@
   .path {
     font: 12px var(--mono);
     color: var(--ink-soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
   }
   .sym {
     font: 11px var(--mono);
     color: var(--accent);
-  }
-  .meta {
-    margin-left: auto;
-    font: 10.5px var(--mono);
-    color: var(--muted);
-  }
-
-  .code {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    background: var(--paper-raised);
-    font: 12.5px/1.55 var(--mono);
-  }
-
-  .gutter {
-    position: sticky;
-    left: 0;
-    background: var(--paper-raised);
-    padding: 12px 8px 40px 14px;
-    text-align: right;
-    color: color-mix(in srgb, var(--muted) 60%, transparent);
-    user-select: none;
-    border-right: 1px solid var(--line);
     flex: none;
   }
-
-  pre {
-    margin: 0;
-    padding: 12px 20px 40px 14px;
-    overflow: visible;
-    min-width: 0;
-    color: var(--ink-soft);
-    white-space: pre;
+  .meta {
+    font: 10.5px var(--mono);
+    flex: none;
   }
-
-  :global(.gutter .at) {
-    color: var(--accent);
-    font-weight: 600;
-  }
-  :global(pre .at) {
-    background: var(--accent-soft);
-    display: inline-block;
-    width: 100%;
-  }
-  :global(pre .k) {
-    color: #7a4a8c;
-    font-style: normal;
-  }
-  :global(pre .s) {
-    color: #4a6b3a;
-    font-style: normal;
-  }
-  :global(pre .c) {
+  .muted {
     color: var(--muted);
-    font-style: italic;
   }
-  :global(pre .n) {
+  .dirty {
     color: #96602a;
-    font-style: normal;
+  }
+  .warn {
+    color: var(--danger);
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+  }
+
+  .act {
+    font: 11px var(--sans);
+    padding: 3px 9px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    background: transparent;
+    flex: none;
+  }
+  .act:hover {
+    color: var(--ink);
+    border-color: var(--ink-soft);
+  }
+  .act.primary {
+    border-color: var(--line);
+    color: var(--ink-soft);
+  }
+  .act.primary:hover {
+    color: var(--accent);
+    border-color: var(--accent);
   }
 </style>

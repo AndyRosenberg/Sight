@@ -52,7 +52,10 @@ pub fn brief(repo: &Path, feature_id: Option<&str>) -> Result<String> {
             State::Removed => "removed",
             State::Unchanged => "unchanged",
         };
-        out.push_str(&format!("- **{}** — {} ({mark})\n", node.title, node.summary));
+        out.push_str(&format!(
+            "- **{}** — {} ({mark})\n",
+            node.title, node.summary
+        ));
         if let Some(beat) = &entry.beat {
             out.push_str(&format!("  - beat: {beat}\n"));
         }
@@ -79,7 +82,10 @@ pub fn brief(repo: &Path, feature_id: Option<&str>) -> Result<String> {
                 .as_deref()
                 .map(|l| format!(" — {l}"))
                 .unwrap_or_default();
-            out.push_str(&format!("- {} → {} `{}`{label}\n", edge.from, edge.to, edge.kind));
+            out.push_str(&format!(
+                "- {} → {} `{}`{label}\n",
+                edge.from, edge.to, edge.kind
+            ));
         }
         out.push('\n');
     }

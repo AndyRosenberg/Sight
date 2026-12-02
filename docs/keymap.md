@@ -67,6 +67,25 @@ The preset only changes bindings. Actions and contexts stay the same. This is th
 | Run `sight check` | `⌘⇧K` | `Ctrl+Shift+K` |
 | Follow link under cursor | `⌘click` / `F12` | `Ctrl+click` / `F12` |
 
+## What 0.1 binds
+
+The tables above are the target. These are the keys that work today, and the rest of the document is the plan for the ones that do not.
+
+| Action | Key |
+|---|---|
+| Save the open file | `⌘S` |
+| Undo / redo | `⌘Z` / `⌘⇧Z` |
+| Find in file, next, previous | `⌘F`, `⌘G`, `⌘⇧G` |
+| Fold / unfold | `⌘⌥[` / `⌘⌥]` |
+| Indent / outdent | `Tab` / `⇧Tab` |
+| Back / forward in history | `⌘[` / `⌘]` |
+| Up one level | `Esc` |
+| Open the selected node | `Enter` |
+| Read the selected node without opening it | `Space` |
+| Resize the reading pane | drag the splitter, or focus it and use `←` / `→` |
+
+`⌘S` is bound above the default map in the editor, so it wins over the browser's save page. It is the only binding in the app that touches the disk.
+
 ## Rules
 
 - Do not bind a single letter in `Editor` context. Letters belong to text input.

@@ -6,8 +6,7 @@ summary = "Runs the validator on every push and fails the build on any error."
 
 [[anchors]]
 path = ".github/workflows/check.yml"
-symbol = "decl:schedule"
-planned = true
+symbol = "decl:check"
 
 [job]
 trigger = "event:push"

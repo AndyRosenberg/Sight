@@ -13,26 +13,27 @@ use std::path::Path;
 use crate::model::*;
 
 const SYMBOL_KINDS: [&str; 9] = [
-    "class",
-    "function",
-    "method",
-    "type",
-    "variable",
-    "constant",
-    "field",
-    "module",
-    "decl",
+    "class", "function", "method", "type", "variable", "constant", "field", "module", "decl",
 ];
 
 /// Required facts per runtime and declared kind. A kind with a schema is
 /// what makes "show your work" checkable instead of aspirational.
 const FACTS: [(&str, &[&str]); 6] = [
-    ("job", &["trigger", "runs", "idempotent", "timeout", "on_failure"]),
-    ("script", &["purpose", "invocation", "run_once", "safe_to_rerun"]),
+    (
+        "job",
+        &["trigger", "runs", "idempotent", "timeout", "on_failure"],
+    ),
+    (
+        "script",
+        &["purpose", "invocation", "run_once", "safe_to_rerun"],
+    ),
     ("service", &["kind", "endpoint_from", "failure_mode"]),
     ("config", &["name", "required", "default", "scope"]),
     ("secret", &["name", "stored_in", "rotation", "owner"]),
-    ("flag", &["key", "default", "owner", "remove_by", "kill_switch"]),
+    (
+        "flag",
+        &["key", "default", "owner", "remove_by", "kill_switch"],
+    ),
 ];
 
 /// A secret lives in a template or a schema, never in the file that holds
@@ -48,7 +49,12 @@ const TEMPLATE_HINTS: [&str; 6] = ["example", "sample", "template", "schema", ".
 
 pub fn check(ws: &Workspace) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    let vocab: HashSet<&str> = ws.vocabulary.edge_kinds.iter().map(String::as_str).collect();
+    let vocab: HashSet<&str> = ws
+        .vocabulary
+        .edge_kinds
+        .iter()
+        .map(String::as_str)
+        .collect();
 
     node_identity(ws, &mut out);
     anchors(ws, &mut out);
@@ -132,15 +138,13 @@ fn anchors(ws: &Workspace, out: &mut Vec<Diagnostic>) {
             ));
         }
         for anchor in &node.anchors {
-            if let Some((kind, _)) = anchor.selector() {
-                if let Some(kind) = kind {
-                    if !SYMBOL_KINDS.contains(&kind) {
-                        out.push(Diagnostic::error(
-                            "anchor.kind",
-                            Some(file.clone()),
-                            format!("anchor kind `{kind}` is not one of {SYMBOL_KINDS:?}"),
-                        ));
-                    }
+            if let Some((Some(kind), _)) = anchor.selector() {
+                if !SYMBOL_KINDS.contains(&kind) {
+                    out.push(Diagnostic::error(
+                        "anchor.kind",
+                        Some(file.clone()),
+                        format!("anchor kind `{kind}` is not one of {SYMBOL_KINDS:?}"),
+                    ));
                 }
             }
             // A planned anchor is a promise. An unplanned missing one is a lie.
@@ -194,10 +198,7 @@ fn facts(ws: &Workspace, out: &mut Vec<Diagnostic>) {
         }
 
         if *kind == "job" {
-            if let Some(runs) = block
-                .and_then(|b| b.get("runs"))
-                .and_then(|v| v.as_str())
-            {
+            if let Some(runs) = block.and_then(|b| b.get("runs")).and_then(|v| v.as_str()) {
                 if !known.contains(runs) {
                     out.push(Diagnostic::error(
                         "job.runs",
@@ -400,7 +401,11 @@ fn features(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>) {
                     format!("bad layer `{}`", view.layer),
                 ));
             }
-            if !["flow", "prose", "source", "dsm", "outline", "matrix", "timeline"].contains(&view.ty.as_str()) {
+            if ![
+                "flow", "prose", "source", "dsm", "outline", "matrix", "timeline",
+            ]
+            .contains(&view.ty.as_str())
+            {
                 out.push(Diagnostic::warning(
                     "view.type",
                     Some(file.clone()),
@@ -451,12 +456,7 @@ fn features(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>) {
     }
 }
 
-fn layout_coverage(
-    file: &Path,
-    ids: &HashSet<&str>,
-    node_map: bool,
-    out: &mut Vec<Diagnostic>,
-) {
+fn layout_coverage(file: &Path, ids: &HashSet<&str>, node_map: bool, out: &mut Vec<Diagnostic>) {
     if !file.exists() {
         return;
     }
@@ -487,7 +487,11 @@ fn layout_coverage(
         ));
     }
     for extra in positions.iter().filter(|id| !ids.contains(*id)) {
-        let severity = if node_map { Severity::Warning } else { Severity::Error };
+        let severity = if node_map {
+            Severity::Warning
+        } else {
+            Severity::Error
+        };
         out.push(Diagnostic {
             severity,
             code: "layout.extra",

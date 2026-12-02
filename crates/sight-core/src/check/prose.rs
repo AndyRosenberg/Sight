@@ -52,9 +52,8 @@ pub fn prose(file: &Path, text: &str, budget: u32, out: &mut Vec<Diagnostic>) {
 
     for line in text.lines() {
         let trimmed = line.trim_start();
-        let is_bullet = trimmed.starts_with("- ")
-            || trimmed.starts_with("* ")
-            || trimmed.starts_with("+ ");
+        let is_bullet =
+            trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ");
         if is_bullet && !line.starts_with("  ") {
             let snippet: String = trimmed.chars().take(40).collect();
             out.push(Diagnostic::error(
@@ -174,10 +173,7 @@ fn overlap_ratio(a: &str, b: &str) -> f32 {
 /// turns into documentation, so they are refused rather than discouraged.
 pub fn no_headings(file: &Path, text: &str, out: &mut Vec<Diagnostic>) {
     let stripped = strip_code(text);
-    if stripped
-        .lines()
-        .any(|l| l.trim_start().starts_with('#'))
-    {
+    if stripped.lines().any(|l| l.trim_start().starts_with('#')) {
         out.push(Diagnostic::error(
             "prose.heading",
             Some(file.to_path_buf()),

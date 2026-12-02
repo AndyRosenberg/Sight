@@ -18,9 +18,11 @@ The bar is a stranger cloning the repository and reaching a working map without 
 - [x] The three layers are reachable: map, story, source.
 - [x] Navigation has back, forward, up, and a breadcrumb, and the URL is the subject.
 - [x] `cargo test --workspace` green.
-- [ ] A release binary is built for macOS and Linux by CI, not by hand.
-- [ ] `README.md` screenshots are current.
-- [ ] The window opens on a bundle with 0 nodes without crashing.
+- [x] The window opens on a bundle with 0 nodes without crashing, and every API door returns an empty answer rather than an error. `a_bundle_with_no_nodes_still_answers_every_question` is the test.
+- [x] `README.md` screenshots are current.
+- [x] The code pane is an editor: it opens at the anchor, saves with a fingerprint, and refuses a save when the file moved under it.
+- [x] The reading pane resizes, and the code tab follows the selection even while it is hidden.
+- [ ] A release binary is built for macOS and Linux by CI, not by hand. The workflow is written; the first green tag is what ticks this box.
 
 ## 0.2 — "an agent can work with it"
 
@@ -44,7 +46,9 @@ The bar is that the drawing can be trusted when it is inconvenient.
 
 ## What is explicitly not in 1.0
 
-Editing code in the app, live mode over a socket, and the timeline and matrix views are all post-1.0. A 1.0 that reads a bundle correctly and refuses to lie is worth more than a 1.0 that writes code badly.
+Live mode over a socket, the timeline view, and LSP-backed intelligence are post-1.0. A 1.0 that reads a bundle correctly and refuses to lie is worth more than a 1.0 that guesses.
+
+Editing is in 1.0, because reading a story and being unable to fix the code it describes is the moment the tool stops being an editor. The editor writes one file at a time and refuses a stale write; it does not refactor, rename across files, or run a formatter. Those need a project graph the app does not have yet.
 
 ## The tag
 

@@ -1,3 +1,5 @@
-`editor.buffer` is the authority for a file's text. It stores the path, language, version, dirty flag, line endings, and a content hash. Saves write to a temp file and rename, then update the hash.
+The buffer is the authority for a file's text. It holds the path, the text it last read or wrote, and the fingerprint that text came from. The view — selections, scroll, undo history — belongs to CodeMirror and is thrown away whenever the file changes.
 
-Before writing, it checks the hash on disk. If another process changed the file, the save becomes a conflict instead of a silent overwrite. The buffer never assumes it is the only writer. That assumption is what makes agent edits safe to review.
+Saving hands the host the fingerprint it read, and the host compares it against the file before writing. A mismatch is a refusal, not an overwrite: an agent editing the same file while you read it is the normal case here, so the buffer never assumes it is the only writer. That assumption is what makes an agent's edits safe to review rather than something you discover by losing your own.
+
+A planned anchor points at a file nobody has written yet, so the buffer opens with a placeholder and refuses to save. The pane still shows where the code is going to live, which is more useful than an empty pane and an error.

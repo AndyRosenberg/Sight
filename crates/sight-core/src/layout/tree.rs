@@ -1,18 +1,20 @@
-//! Placement.
+//! Structure: a container is a box around its children.
 //!
-//! A container is a box around its children, not a box beside them. That
-//! one rule is the difference between a diagram that shows structure and a
-//! flat list of every node at every depth, which is what a graph looks like
-//! when levels are added without nesting.
+//! This is the second layout, not the first. It answers "what belongs to
+//! what", which is a filing question, and filing is not a story: a reader
+//! who sees domains arranged in a grid learns the org chart, not the
+//! program. It is still here because a picture of containment is the only
+//! way to see that a domain has grown a module nobody asked for.
 //!
 //! The algorithm is a row-packed tree, measured bottom-up and placed
 //! top-down. No solver: it is deterministic, it runs in one pass, and it
 //! never produces a crossing that the input order did not already imply.
-//! A real layered solver replaces this file, not the call site.
 
 use std::collections::HashMap;
 
 use crate::index::Index;
+
+use super::{children_of, Box2, Placement};
 
 pub const LEAF_W: f32 = 196.0;
 pub const LEAF_H: f32 = 50.0;
@@ -29,42 +31,9 @@ pub const ORIGIN: f32 = 56.0;
 /// an edge, because a shared edge reads as one big box.
 pub const ROOT_GAP: f32 = 40.0;
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Box2 {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl Box2 {
-    pub fn right(&self) -> f32 {
-        self.x + self.w
-    }
-    pub fn bottom(&self) -> f32 {
-        self.y + self.h
-    }
-}
-
-pub struct Placement {
-    pub boxes: HashMap<u32, Box2>,
-    /// Drawn children of each container, in draw order.
-    pub children: HashMap<u32, Vec<u32>>,
-}
-
 pub fn place(idx: &Index, drawn: &[u32]) -> Placement {
     let set: std::collections::HashSet<u32> = drawn.iter().copied().collect();
-
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for &node in drawn {
-        let parent = idx.nodes[node as usize].parent;
-        if parent != crate::index::NO_PARENT && set.contains(&parent) {
-            children.entry(parent).or_default().push(node);
-        }
-    }
-    for list in children.values_mut() {
-        list.sort_by_key(|&i| (idx.kind(i).rank(), idx.name(i).to_string()));
-    }
+    let children = children_of(idx, drawn);
 
     // Roots keep the caller's order, which is domain-sorted.
     let roots: Vec<u32> = drawn
@@ -79,6 +48,8 @@ pub fn place(idx: &Index, drawn: &[u32]) -> Placement {
     let mut placement = Placement {
         boxes: HashMap::with_capacity(drawn.len()),
         children: children.clone(),
+        drawn: drawn.to_vec(),
+        ranks: HashMap::new(),
     };
 
     let mut sizes: HashMap<u32, Box2> = HashMap::with_capacity(drawn.len());
@@ -119,7 +90,12 @@ fn measure(
         } else {
             LEAF_H - 8.0
         };
-        let size = Box2 { x: 0.0, y: 0.0, w: LEAF_W, h };
+        let size = Box2 {
+            x: 0.0,
+            y: 0.0,
+            w: LEAF_W,
+            h,
+        };
         sizes.insert(node, size);
         return size;
     }
@@ -164,7 +140,12 @@ fn emit(
     let size = sizes[&node];
     out.boxes.insert(
         node,
-        Box2 { x, y, w: size.w, h: size.h },
+        Box2 {
+            x,
+            y,
+            w: size.w,
+            h: size.h,
+        },
     );
     let kids = children.get(&node).cloned().unwrap_or_default();
     for kid in kids {

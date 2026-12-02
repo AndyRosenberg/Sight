@@ -24,6 +24,8 @@ export interface Subject {
   node: string | null;
   view: "flow" | "dsm" | "outline";
   pane: "story" | "code" | "session";
+  /** `flow` reads as a pipeline; `structure` reads as a filing system. */
+  layout: "flow" | "structure";
   /** `from|to|kind` when the subject is a connection rather than a node. */
   edge: string | null;
 }
@@ -34,6 +36,7 @@ export const HOME: Subject = {
   node: null,
   view: "flow",
   pane: "story",
+  layout: "flow",
   edge: null,
 };
 
@@ -47,6 +50,7 @@ export function fromQuery(search: string): Subject {
     view: p.get("view") === "outline" ? "outline" : p.get("view") === "dsm" ? "dsm" : "flow",
     pane:
       p.get("pane") === "code" ? "code" : p.get("pane") === "session" ? "session" : "story",
+    layout: p.get("layout") === "structure" ? "structure" : "flow",
     edge: p.get("edge") || null,
   };
 }
@@ -58,6 +62,7 @@ export function toQuery(s: Subject): string {
   if (s.node) p.set("node", s.node);
   if (s.view !== "flow") p.set("view", s.view);
   if (s.pane !== "story") p.set("pane", s.pane);
+  if (s.layout !== "flow") p.set("layout", s.layout);
   if (s.edge) p.set("edge", s.edge);
   return p.toString();
 }

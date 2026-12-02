@@ -1,5 +1,5 @@
-The gate is the only reader of the bundle that can refuse a change. It runs `sight check --strict` on every push, which is the same answer the app shows and the same answer the agent is told to satisfy.
+A map is only worth reading if it cannot quietly rot. This runs the same two commands a person runs before committing — the format's tests and this repository's own checker — on every push and every pull request, on Linux and on macOS, and it fails the build on anything either of them says.
 
-Its job is to make the three readers agree. If the app accepts a bundle the gate rejects, one of them is wrong, and the gate is the one that decides.
+The second half matters more than the first. The tests prove the format does what it claims; `sight check .` proves that this repository's own bundle still describes this repository. A commit that renames a file and forgets the node that anchors it is exactly the kind of lie the checker exists to catch, and catching it here means nobody has to remember to look.
 
-The workflow file is planned, not written. The node exists first so the obligation is visible before the convenience of skipping it.
+Clippy runs with warnings denied. That is not tidiness for its own sake: a lint that is allowed to accumulate is a lint nobody reads, and the day it would have caught something real it is lost in forty lines of noise.

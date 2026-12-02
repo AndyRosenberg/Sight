@@ -47,8 +47,7 @@ impl Density {
             degree,
             max_degree,
             within_budget: nodes <= MAX_NODES
-                && (edges <= MIN_DENSE_EDGES
-                    || (edges as f32) <= MAX_EDGE_RATIO * nodes as f32)
+                && (edges <= MIN_DENSE_EDGES || (edges as f32) <= MAX_EDGE_RATIO * nodes as f32)
                 && max_degree <= MAX_HUB_DEGREE,
         }
     }
