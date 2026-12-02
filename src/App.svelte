@@ -10,9 +10,12 @@
   import { pickFolder, folderName } from "./lib/picker";
   import * as nav from "./lib/nav";
   import Cli from "./lib/panes/Cli.svelte";
+  import Edge from "./lib/panes/Edge.svelte";
+  import Session from "./lib/panes/Session.svelte";
+  import type { EdgeDetail, SessionInfo } from "./lib/bridge";
 
   type View = "flow" | "dsm" | "outline";
-  type Pane = "story" | "code";
+  type Pane = "story" | "code" | "session";
 
   let info = $state<WorkspaceInfo | null>(null);
   let rows = $state<LevelRow[]>([]);
@@ -26,9 +29,25 @@
   let level = $state(1);
   let scope = $state<string | null>(null);
   let selected = $state<string | null>(null);
+  /** The connection being read, when the subject is an arrow. */
+  let edge = $state<EdgeDetail | null>(null);
+  let edgeKey = $state<string | null>(null);
+  /** Every session in the bundle; the active one gets a chip in the header. */
+  let sessions = $state<SessionInfo[]>([]);
+  let openSession = $state<string | null>(null);
+
+  const activeSession = $derived(sessions.find((s) => s.status === "active") ?? null);
+  const session = $derived(sessions.find((s) => s.id === openSession) ?? null);
 
   /** Everything the address bar says, as one value. */
-  const subject = $derived<nav.Subject>({ level, scope, node: selected, view, pane });
+  const subject = $derived<nav.Subject>({
+    level,
+    scope,
+    node: selected,
+    view,
+    pane,
+    edge: edgeKey,
+  });
   /** Node ids the filter bar matched, or null when nothing is filtered. */
   let match = $state<Set<string> | null>(null);
   /** The folder this window is looking at, when it opened one itself. */
@@ -47,11 +66,16 @@
       level = start.level;
       scope = start.scope;
       view = start.view;
+      pane = start.pane;
 
       info = await api.workspace();
       rows = await api.levels();
+      sessions = await api.sessions().catch(() => []);
+      openSession =
+        sessions.find((s) => s.status === "active")?.id ?? sessions[sessions.length - 1]?.id ?? null;
       await reload();
 
+      if (start.edge) await readEdge(start.edge, false);
       if (start.node) await apply(start, false);
       const anchor = detail?.anchors?.[0];
       if (start.pane === "code" && anchor) await open(anchor.path, anchor.symbol ?? null);
@@ -118,6 +142,11 @@
     scope = next.scope;
     view = next.view;
     pane = next.pane;
+    if (next.edge !== edgeKey) {
+      edgeKey = next.edge;
+      if (next.edge) await readEdge(next.edge, false);
+      else edge = null;
+    }
     if (next.node !== selected) {
       selected = next.node;
       await read(next.node);
@@ -161,15 +190,43 @@
     void view;
   });
 
+  /**
+   * An edge is `from|to|kind`, and it is asked for on click rather than
+   * carried on every slice: a slice is drawn once, an edge is read once.
+   */
+  async function readEdge(key: string, push = true) {
+    const [from, to, kind] = key.split("|");
+    try {
+      edge = await api.edge(from, to, kind);
+    } catch (e) {
+      error = String(e);
+      return;
+    }
+    selected = null;
+    detail = null;
+    pane = "story";
+    if (push) await apply({ ...subject, edge: key, node: null, pane: "story" });
+  }
+
+  function selectEdge(from: string, to: string, kind: string) {
+    void readEdge(`${from}|${to}|${kind}`);
+  }
+
   async function select(id: string) {
-    await apply({ ...subject, node: id, pane: "story" });
+    await apply({ ...subject, node: id, edge: null, pane: "story" });
   }
 
   async function drill(id: string) {
     // Opening a domain clears the selection: the node you were reading is
     // not inside the thing you just opened, so keeping it would leave the
     // trail pointing at a place you are no longer looking at.
-    await apply({ ...subject, scope: id, level: id.split(".").length + 1, node: null });
+    await apply({
+      ...subject,
+      scope: id,
+      level: id.split(".").length + 1,
+      node: null,
+      edge: null,
+    });
   }
 
   async function open(path: string, symbol: string | null) {
@@ -218,7 +275,16 @@
     await apply({ ...subject, node: id, level: Math.max(level, depth), pane: "story" });
   }
 
-  const crumbs = $derived(nav.trail(scope, selected, titles));
+  const crumbs = $derived.by(() => {
+    const trail = nav.trail(scope, selected, titles);
+    if (!edge) return trail;
+    // An arrow is a place too, so it gets the last crumb rather than
+    // leaving the trail pointing at whatever box was selected before.
+    return [
+      ...trail.map((c) => ({ ...c, here: false })),
+      { id: null, label: `${edge.from_title} → ${edge.to_title}`, here: true },
+    ];
+  });
 
   function onKey(e: KeyboardEvent) {
     const typing = (e.target as HTMLElement)?.closest("input, textarea, [contenteditable]");
@@ -287,6 +353,19 @@
     {/if}
 
     <div class="right">
+      {#if activeSession}
+        <button
+          class="session-chip"
+          title="The session in progress — {activeSession.id}"
+          onclick={() => {
+            openSession = activeSession.id;
+            apply({ ...subject, pane: "session" }, false);
+          }}
+        >
+          <span class="dot"></span>
+          {activeSession.title}
+        </button>
+      {/if}
       {#if info?.features[0]}
         <span class="feature" title={info.features[0].objective}>
           {info.features[0].title}
@@ -374,7 +453,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
         <FilterBar {data} {match} onchange={(next) => (match = next)} />
         <div class="canvas">
           {#if view === "flow"}
-            <Flow {data} {selected} {match} onselect={select} ondrill={drill} />
+            <Flow {data} {selected} {match} onselect={select} ondrill={drill} onedge={selectEdge} />
           {:else if view === "dsm"}
             <Matrix {data} {selected} {match} onselect={select} ondrill={drill} />
           {:else}
@@ -385,6 +464,14 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
 
       <aside>
         <div class="ptabs">
+          {#if session}
+            <button
+              data-on={pane === "session"}
+              onclick={() => apply({ ...subject, pane: "session" }, false)}
+            >
+              session
+            </button>
+          {/if}
           <button
             data-on={pane === "story"}
             onclick={() => apply({ ...subject, pane: "story" }, false)}
@@ -402,15 +489,19 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
           {#if file}<span class="fpath">{file.path}</span>{/if}
         </div>
 
-        {#if pane === "story" || !file}
-          {#if detail}
+        {#if pane === "session" && session}
+          <Session {session} />
+        {:else if pane === "story" || !file}
+          {#if edge}
+            <Edge {edge} onselect={select} />
+          {:else if detail}
             <Story {detail} {titles} onnavigate={navigate} onanchor={open} />
           {:else}
             <div class="empty">
               <p>Pick a node.</p>
               <p class="hint">
-                A domain opens the level inside it. A leaf opens its story. The story's anchors open
-                the code.
+                Clicking a box reads it; the <code>›</code> on a domain opens the level inside it.
+                An arrow has a story too. A story's anchors open the code.
               </p>
             </div>
           {/if}
@@ -618,6 +709,33 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 2px 9px;
+  }
+  .session-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: 11px var(--sans);
+    color: var(--ink-soft);
+    background: var(--paper-sunken);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 10px;
+    cursor: pointer;
+    max-width: 220px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .session-chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .session-chip .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
   }
   .bad {
     font: 11px var(--mono);

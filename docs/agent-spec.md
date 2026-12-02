@@ -60,9 +60,16 @@ The full reference, including every required field and a worked example, is `doc
 │       ├── node.toml
 │       ├── story.md
 │       ├── map.toml              # optional durable map
+│       ├── edges/                # one story per named edge
+│       │   └── <edge-id>.md
 │       └── <module>/
 │           ├── node.toml
 │           └── story.md
+├── sessions/
+│   └── <NNN-slug>/
+│       ├── session.toml
+│       ├── story.md
+│       └── beats/
 └── features/
     └── <feature-id>/
         ├── feature.toml
@@ -131,6 +138,20 @@ to = "core.anchor"
 kind = "reads"
 state = "changed"
 label = "tolerates a missing symbol"
+id = "loader-reads-anchor"
+```
+
+An edge may name itself with `id`. The name is a file stem: the prose goes in `edges/<id>.md` beside the map that declared it. Name an edge when the reason for the arrow is not obvious from its label, which is most arrows. A named edge with no file is an error.
+
+### 4b. `edges/<id>.md`
+
+Why these two are joined, in 120 words or fewer. No headings, no bullets.
+
+```markdown
+The loader reads an anchor before it has a symbol, because the map has to be
+drawable while a rename is in flight. The read is a lookup by path and kind,
+not a parse: the symbol table is a later pass, and the loader must not depend
+on it or a broken parser would empty the map.
 ```
 
 ### 5. `story.md`
@@ -180,6 +201,36 @@ chosen = ""
 rationale = ""
 ```
 
+### 7. `sessions/<NNN-slug>/`
+
+Start a session when you begin a piece of work, not when you finish it. It is the answer to "what is this change part of" and "how did we get here".
+
+```toml
+schema = 1
+id = "001-anchor-fallback"
+title = "Anchor fallback"
+status = "active"              # active | closed
+actor = "claude-code"
+base = "8a45ce2"               # the commit you started from
+feature = "000-base-editor"    # optional
+```
+
+`sight session start "Anchor fallback"` writes this folder and reads `base` from git for you. Use it; do not type the hash.
+
+What the session changed is `git diff <base>`. Nothing else records it, so nothing can be wrong.
+
+`sessions/<dir>/story.md` is the one narrative that may use headings:
+
+```markdown
+## What changed
+
+## Why it went that way
+
+## What is left
+```
+
+Write it before you close the session. A closed session with no story is a warning, because a session without a story is a branch name.
+
 ## Narrative rules
 
 - Node story: what work happens here, what rule it enforces, what breaks if it changes. 60–220 words.
@@ -191,6 +242,8 @@ rationale = ""
 - Name real functions, files, and numbers. No adjectives you cannot check.
 - Banned phrases include: `is responsible for`, `ensures that`, `robust`, `seamless`, `comprehensive`, `leverage`, `utilize`, `under the hood`, `at its core`, `delve`.
 - Every claim should be traceable to an anchor or a node.
+- Do not open with a formula. "This module…", "The purpose of this file is…", "This component is responsible for…" — the checker calls these `prose.buries` and they are errors, because a sentence that could open any other file has told the reader nothing. Open with the claim.
+- Do not restate the summary. The summary is already on screen above your story; a first sentence that repeats it spends the one line the reader is guaranteed to read. The checker compares the two and warns above 60% word overlap.
 
 ## Complete example
 

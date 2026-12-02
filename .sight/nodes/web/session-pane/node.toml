@@ -1,0 +1,9 @@
+schema = 1
+id = "web.session-pane"
+kind = "module"
+title = "Session pane"
+summary = "The episode of work in progress, read as a sequence rather than a state."
+tags = ["pane", "session"]
+
+[[anchors]]
+path = "src/lib/panes/Session.svelte"

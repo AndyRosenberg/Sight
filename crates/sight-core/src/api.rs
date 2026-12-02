@@ -78,6 +78,44 @@ pub struct AnchorRef {
     pub lines: Option<[u32; 2]>,
 }
 
+/// One connection, with whatever the map said about it.
+///
+/// Edges are asked for one at a time rather than carried on the slice,
+/// because a slice is drawn once and an edge is read once. Widening every
+/// arrow with prose would put the narrative layer inside the picture.
+#[derive(Debug, Serialize)]
+pub struct EdgeDetail {
+    pub from: String,
+    pub to: String,
+    pub from_title: String,
+    pub to_title: String,
+    pub kind: String,
+    pub label: Option<String>,
+    pub story: Option<String>,
+    /// The map that declared it, so the reader can go and edit the file.
+    pub declared_in: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionInfo {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub actor: Option<String>,
+    pub started: Option<String>,
+    pub base: Option<String>,
+    pub feature: Option<String>,
+    pub story: Option<String>,
+    pub beats: Vec<BeatInfo>,
+    pub dir: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BeatInfo {
+    pub id: String,
+    pub text: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct SourceFile {
     pub path: String,
@@ -93,6 +131,211 @@ pub struct SliceQuery {
     pub scope: Option<String>,
     pub feature: Option<String>,
     pub limit: Option<usize>,
+}
+
+pub fn edge(repo: &Path, from: &str, to: &str, kind: &str) -> Result<Option<EdgeDetail>> {
+    let ws = open(repo)?;
+    let mut graphs: Vec<(&PathBuf, &crate::model::MapGraph)> = Vec::new();
+    for node in &ws.nodes {
+        if let Some(map) = &node.map {
+            graphs.push((&node.dir, map));
+        }
+    }
+    for feature in &ws.features {
+        if let Some(map) = &feature.map {
+            graphs.push((&feature.dir, map));
+        }
+    }
+    for (dir, map) in graphs {
+        for e in &map.edges {
+            if e.from == from && e.to == to && e.kind == kind {
+                let title = |id: &str| {
+                    ws.node(id)
+                        .map(|n| n.title.clone())
+                        .unwrap_or_else(|| id.to_string())
+                };
+                return Ok(Some(EdgeDetail {
+                    from: e.from.clone(),
+                    to: e.to.clone(),
+                    from_title: title(&e.from),
+                    to_title: title(&e.to),
+                    kind: e.kind.clone(),
+                    label: e.label.clone(),
+                    story: e.story.clone(),
+                    declared_in: ws
+                        .root
+                        .join(dir)
+                        .join("map.toml")
+                        .display()
+                        .to_string(),
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub fn sessions(repo: &Path) -> Result<Vec<SessionInfo>> {
+    let ws = open(repo)?;
+    Ok(ws.sessions.iter().map(session_info).collect())
+}
+
+fn session_info(s: &crate::model::Session) -> SessionInfo {
+    SessionInfo {
+        id: s.id.clone(),
+        title: s.title.clone(),
+        status: s.status.as_str().to_string(),
+        actor: s.actor.clone(),
+        started: s.started.clone(),
+        base: s.base.clone(),
+        feature: s.feature.clone(),
+        story: s.story.clone(),
+        beats: s
+            .beats
+            .iter()
+            .map(|b| BeatInfo {
+                id: b.id.clone(),
+                text: b.text.clone(),
+            })
+            .collect(),
+        dir: s.dir.display().to_string(),
+    }
+}
+
+/// Start a session. One file, one commit hash, one folder.
+///
+/// The base commit is read from git at the moment of starting, because a
+/// session that guesses where it began cannot answer what it changed.
+pub fn session_start(
+    repo: &Path,
+    title: &str,
+    feature: Option<&str>,
+    actor: Option<&str>,
+) -> Result<String> {
+    let ws = open(repo)?;
+    if let Some(active) = ws.active_session() {
+        anyhow::bail!("session `{}` is already active; close it first", active.id);
+    }
+
+    let base = git_head(&ws.repo);
+    let dir = next_session_dir(&ws.root, title)?;
+    std::fs::create_dir_all(dir.join("beats"))?;
+
+    let id = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("session folder has no name")?
+        .to_string();
+
+    let mut toml = format!(
+        "schema = 1\nid = \"{id}\"\ntitle = \"{}\"\nstatus = \"active\"\n",
+        title.replace('"', "'")
+    );
+    if let Some(base) = &base {
+        toml.push_str(&format!("base = \"{base}\"\n"));
+    }
+    if let Some(feature) = feature {
+        toml.push_str(&format!("feature = \"{feature}\"\n"));
+    }
+    if let Some(actor) = actor {
+        toml.push_str(&format!("actor = \"{actor}\"\n"));
+    }
+    if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        toml.push_str(&format!("started_unix = {}\n", now.as_secs()));
+    }
+    std::fs::write(dir.join("session.toml"), toml)?;
+    std::fs::write(dir.join("story.md"), session_story_stub(title))?;
+    Ok(dir.display().to_string())
+}
+
+pub fn session_close(repo: &Path, id: Option<&str>) -> Result<String> {
+    let ws = open(repo)?;
+    let session = match id {
+        Some(id) => ws.session(id).context("no such session")?,
+        None => ws.active_session().context("no active session")?,
+    };
+    let file = ws.root.join(&session.dir).join("session.toml");
+    let text = std::fs::read_to_string(&file)?;
+    let updated = text.replace("status = \"active\"", "status = \"closed\"");
+    std::fs::write(&file, updated)?;
+    Ok(session.id.clone())
+}
+
+/// Files changed since the session's base commit.
+pub fn session_changed(repo: &Path, id: Option<&str>) -> Result<Vec<String>> {
+    let ws = open(repo)?;
+    let session = match id {
+        Some(id) => ws.session(id).context("no such session")?,
+        None => ws
+            .sessions
+            .last()
+            .context("no sessions in this bundle")?,
+    };
+    let Some(base) = &session.base else {
+        anyhow::bail!("session `{}` has no base commit", session.id);
+    };
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&ws.repo)
+        .args(["diff", "--name-only", base])
+        .output()
+        .context("git is not on the path")?;
+    if !out.status.success() {
+        anyhow::bail!("git diff failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+fn git_head(repo: &Path) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Some(sha).filter(|s| !s.is_empty())
+}
+
+fn next_session_dir(bundle: &Path, title: &str) -> Result<PathBuf> {
+    let dir = bundle.join("sessions");
+    std::fs::create_dir_all(&dir)?;
+    let slug: String = title
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let slug = if slug.is_empty() {
+        "session".to_string()
+    } else {
+        slug.chars().take(48).collect()
+    };
+
+    let mut n = 1;
+    loop {
+        let candidate = dir.join(format!("{n:03}-{slug}"));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+        n += 1;
+    }
+}
+
+fn session_story_stub(title: &str) -> String {
+    format!(
+        "{title}.\n\n## What changed\n\n\n## Why it went that way\n\n\n## What is left\n\n"
+    )
 }
 
 pub fn open(repo: &Path) -> Result<Workspace> {

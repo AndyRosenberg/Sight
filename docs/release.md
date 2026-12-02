@@ -1,0 +1,51 @@
+# When This Can Be Tagged
+
+A tag is a promise about what will not change. This document is the checklist that decides whether the promise is honest, and the list of what a version number here actually covers.
+
+## What a version covers
+
+Three things ship together and only one of them is code: the **format** (`.sight/` files), the **protocol** (the API any editor implements), and the **app** (the window in this repository). The format and the protocol are the promise; the app is the reference client. So the version number follows the format, and the app says `0.x` alongside it.
+
+Nothing is tagged while the format still moves, because a bundle written today has to open in a year. That is the whole point of files over a database.
+
+## 0.1 — "someone else can run it"
+
+The bar is a stranger cloning the repository and reaching a working map without asking a question. Concretely:
+
+- [x] `npm install && npm run tauri dev` opens a window with the folder picker.
+- [x] `sight check` on this repository: zero errors, zero warnings.
+- [x] `sight install` puts the binary on `PATH` without editing a shell profile.
+- [x] The three layers are reachable: map, story, source.
+- [x] Navigation has back, forward, up, and a breadcrumb, and the URL is the subject.
+- [x] `cargo test --workspace` green.
+- [ ] A release binary is built for macOS and Linux by CI, not by hand.
+- [ ] `README.md` screenshots are current.
+- [ ] The window opens on a bundle with 0 nodes without crashing.
+
+## 0.2 — "an agent can work with it"
+
+The bar is an agent that has never seen Sight reading `docs/agent-spec.md` and producing a bundle that passes `check` on the first try.
+
+- [x] The spec is one file, written for a reader with no context.
+- [x] `sight brief --feature` gives an agent its objective, its nodes, its edges, and the rules.
+- [x] `sight new feature` scaffolds a folder the agent fills in.
+- [ ] Every rule in the checker has a line in the spec, and every line in the spec has a rule. A test asserts the two lists are the same length.
+- [ ] An example bundle that is not this repository, so the spec is not secretly about this repository.
+
+## 0.3 — "the map is true"
+
+The bar is that the drawing can be trusted when it is inconvenient.
+
+- [x] Levels coarsen by id depth and lift edges.
+- [x] `sight check` refuses a story that opens with a formula or repeats its summary.
+- [ ] Anchors resolve through a real parser for Rust and TypeScript, not a substring search.
+- [ ] Coverage: `sight check --coverage` fails a feature whose narrative does not describe its diff.
+- [ ] The diff overlay draws a session's `git diff <base>` on the map.
+
+## What is explicitly not in 1.0
+
+Editing code in the app, live mode over a socket, and the timeline and matrix views are all post-1.0. A 1.0 that reads a bundle correctly and refuses to lie is worth more than a 1.0 that writes code badly.
+
+## The tag
+
+`v0.1.0` when the four unchecked boxes in 0.1 are done. The format is at `schema = 1` from that tag and does not change without a `sight migrate`, which is itself reviewed like code.

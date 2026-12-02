@@ -1,0 +1,9 @@
+schema = 1
+id = "web.edge-pane"
+kind = "module"
+title = "Edge pane"
+summary = "One arrow, opened: what it claims, why, and where the claim is written."
+tags = ["pane", "edge"]
+
+[[anchors]]
+path = "src/lib/panes/Edge.svelte"

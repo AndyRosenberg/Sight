@@ -32,6 +32,7 @@ from = "core.index"
 to = "core.model"
 kind = "reads"
 label = "flattens the model into columns"
+id = "index-reads-model"
 
 [[edges]]
 from = "core.level"
@@ -44,6 +45,7 @@ from = "core.slice"
 to = "core.level"
 kind = "reads"
 label = "asks for one level"
+id = "slice-reads-level"
 
 [[edges]]
 from = "core.slice"
@@ -68,6 +70,7 @@ from = "core.check"
 to = "core.brief"
 kind = "guards"
 label = "no brief on errors"
+id = "check-guards-brief"
 
 [[edges]]
 from = "core.index"

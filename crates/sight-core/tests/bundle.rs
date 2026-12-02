@@ -259,3 +259,123 @@ fn a_leaf_carries_the_path_its_story_talks_about() {
     let leaf = slice.nodes.iter().find(|n| n.id == "a.one").unwrap();
     assert_eq!(leaf.path, "src/a.rs");
 }
+
+// --- edges, sessions, and the first sentence -------------------------------
+
+/// A story that opens with a formula could open any other document, which
+/// is the test for a buried lede.
+#[test]
+fn a_story_that_opens_with_a_formula_is_an_error() {
+    let f = Fixture::new("lede");
+    f.node("a", "domain", None);
+    f.story("a", "This module explains what the part does and why it exists.\n");
+
+    let diags = api::workspace(f.repo()).unwrap().diagnostics;
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == "prose.buries" && d.severity == Severity::Error),
+        "{diags:#?}"
+    );
+}
+
+/// The summary is already on screen above the story. A first sentence that
+/// repeats it spends the only line the reader is guaranteed to read.
+#[test]
+fn a_story_that_restates_its_summary_is_a_warning() {
+    let f = Fixture::new("restates");
+    f.node("a", "domain", None);
+    // A three-word summary is too short to be restated, so this fixture
+    // writes a real one: the rule only fires when the reader has already
+    // read something substantial above the story.
+    let dir = f.repo().join(".sight/nodes/a");
+    std::fs::write(
+        dir.join("node.toml"),
+        "schema = 1\nid = \"a\"\nkind = \"domain\"\ntitle = \"A\"\nsummary = \"Bounded selection, subject, objective, and the diff for an agent.\"\n",
+    )
+    .unwrap();
+    f.story(
+        "a",
+        "Bounded selection, subject, objective, and the diff is what this produces, and the sentence says nothing else.\n",
+    );
+
+    let diags = api::workspace(f.repo()).unwrap().diagnostics;
+    assert!(
+        diags.iter().any(|d| d.code == "prose.restates"),
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn a_named_edge_needs_its_story() {
+    let f = Fixture::new("edge-missing");
+    f.node("a", "domain", None);
+    f.node("a.one", "module", None);
+    f.node("a.two", "module", None);
+    f.map(
+        "a",
+        "[[nodes]]\nid = \"a.one\"\n\n[[nodes]]\nid = \"a.two\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\nid = \"one-calls-two\"\n",
+    );
+
+    let diags = api::workspace(f.repo()).unwrap().diagnostics;
+    assert!(diags.iter().any(|d| d.code == "edge.no_story"), "{diags:#?}");
+
+    f.file(".sight/nodes/a/edges/one-calls-two.md");
+    let diags = api::workspace(f.repo()).unwrap().diagnostics;
+    assert!(!diags.iter().any(|d| d.code == "edge.no_story"), "{diags:#?}");
+}
+
+#[test]
+fn an_edge_story_nobody_points_at_is_a_warning() {
+    let f = Fixture::new("edge-orphan");
+    f.node("a", "domain", None);
+    f.map("a", "");
+    f.file(".sight/nodes/a/edges/gone.md");
+
+    let diags = api::workspace(f.repo()).unwrap().diagnostics;
+    assert!(diags.iter().any(|d| d.code == "edge.orphan"), "{diags:#?}");
+}
+
+/// "What is this change part of" has one answer, so two active sessions is
+/// not a preference, it is a contradiction.
+#[test]
+fn only_one_session_may_be_active() {
+    let f = Fixture::new("sessions");
+    f.node("a", "domain", None);
+    for id in ["001-one", "002-two"] {
+        let dir = f.repo().join(".sight/sessions").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("session.toml"),
+            format!("schema = 1\nid = \"{id}\"\ntitle = \"{id}\"\nstatus = \"active\"\nbase = \"abc1234\"\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("story.md"),
+            "The work went one way and then the other, which is why it is two sessions.\n",
+        )
+        .unwrap();
+    }
+
+    let diags = api::workspace(f.repo()).unwrap().diagnostics;
+    assert!(
+        diags.iter().any(|d| d.code == "session.multiple_active"),
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn a_closed_session_without_a_story_is_a_warning() {
+    let f = Fixture::new("session-story");
+    f.node("a", "domain", None);
+    let dir = f.repo().join(".sight/sessions/001-quiet");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("session.toml"),
+        "schema = 1\nid = \"001-quiet\"\ntitle = \"Quiet\"\nstatus = \"closed\"\nbase = \"abc1234\"\n",
+    )
+    .unwrap();
+
+    let diags = api::workspace(f.repo()).unwrap().diagnostics;
+    assert!(diags.iter().any(|d| d.code == "session.no_story"), "{diags:#?}");
+}

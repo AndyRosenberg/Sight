@@ -2,6 +2,8 @@
 
 Each phase ends with something usable, not a layer of scaffolding. The vertical slice comes before breadth.
 
+The checklist for cutting a tag lives in [release](release.md), because "done" is a claim about the format, not about the app.
+
 ## Where this is
 
 Measured against the phases below, not against ambition.

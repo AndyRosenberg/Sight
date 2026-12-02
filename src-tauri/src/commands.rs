@@ -62,6 +62,23 @@ pub fn source(root: State<Root>, path: String) -> Result<api::SourceFile, String
     api::source(&root.get()?, &path).map_err(|e| format!("{e:#}"))
 }
 
+/// One connection and its story. Asked for on click, not carried on the
+/// slice, because a slice is drawn once and an edge is read once.
+#[tauri::command]
+pub fn edge(
+    root: State<Root>,
+    from: String,
+    to: String,
+    kind: String,
+) -> Result<Option<api::EdgeDetail>, String> {
+    api::edge(&root.get()?, &from, &to, &kind).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn sessions(root: State<Root>) -> Result<Vec<api::SessionInfo>, String> {
+    api::sessions(&root.get()?).map_err(|e| format!("{e:#}"))
+}
+
 /// Opening a folder is the one command that changes what the window is
 /// looking at, so it is the one command that writes state.
 #[tauri::command]

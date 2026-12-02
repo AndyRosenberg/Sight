@@ -86,6 +86,7 @@ pub fn load(root: impl AsRef<Path>) -> Result<Loaded> {
 
     workspace.nodes = load_nodes(&bundle, &mut out.failures);
     workspace.features = load_features(&bundle, &mut out.failures);
+    workspace.sessions = load_sessions(&bundle, &mut out.failures);
     link_parents(&mut workspace.nodes);
 
     out.workspace = workspace;
@@ -413,6 +414,8 @@ fn parse_map(file: &Path) -> Result<MapGraph> {
         state: Option<String>,
         #[serde(default)]
         label: Option<String>,
+        #[serde(default)]
+        id: Option<String>,
     }
 
     let text = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
@@ -444,8 +447,90 @@ fn parse_map(file: &Path) -> Result<MapGraph> {
                     .and_then(State::parse)
                     .unwrap_or(State::Unchanged),
                 label: e.label,
+                story: e
+                    .id
+                    .as_deref()
+                    .and_then(|id| read_edge_story(file, id)),
+                id: e.id,
             })
             .collect(),
+    })
+}
+
+/// `edges/<id>.md` beside the map that declared the edge.
+fn read_edge_story(map: &Path, id: &str) -> Option<String> {
+    let file = map.parent()?.join("edges").join(format!("{id}.md"));
+    std::fs::read_to_string(file).ok()
+}
+
+fn load_sessions(bundle: &Path, failures: &mut Vec<ParseFailure>) -> Vec<Session> {
+    let dir = bundle.join("sessions");
+    let mut out = Vec::new();
+    if !dir.is_dir() {
+        return out;
+    }
+
+    for entry in walkdir::WalkDir::new(&dir).min_depth(1).max_depth(1) {
+        let Ok(entry) = entry else { continue };
+        if !entry.file_type().is_dir() {
+            continue;
+        }
+        let sdir = entry.path().to_path_buf();
+        let file = sdir.join("session.toml");
+        if !file.is_file() {
+            continue;
+        }
+        match parse_session(&file, &sdir) {
+            Ok(s) => out.push(s),
+            Err(e) => failures.push(ParseFailure {
+                file: file.clone(),
+                message: format!("{e:#}"),
+            }),
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+fn parse_session(file: &Path, dir: &Path) -> Result<Session> {
+    let toml = read_toml(file)?;
+    let get = |k: &str| toml.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let id = get("id").or_else(|| {
+        dir.file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+    });
+    let Some(id) = id else {
+        anyhow::bail!("session has no id and its folder has no name");
+    };
+    let status = get("status")
+        .as_deref()
+        .and_then(SessionStatus::parse)
+        .unwrap_or(SessionStatus::Closed);
+
+    let story = std::fs::read_to_string(dir.join("story.md")).ok();
+    let mut beats = Vec::new();
+    for path in sorted_files(&dir.join("beats"), "md") {
+        let id = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let text = std::fs::read_to_string(&path)?;
+        beats.push(Beat { id, text });
+    }
+
+    Ok(Session {
+        title: get("title").unwrap_or_else(|| id.clone()),
+        id,
+        status,
+        actor: get("actor"),
+        started: get("started"),
+        base: get("base"),
+        feature: get("feature"),
+        dir: dir.to_path_buf(),
+        story,
+        beats,
     })
 }
 

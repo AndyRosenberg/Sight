@@ -245,3 +245,11 @@ state = "added"
 [[nodes]]
 id = "web.matrix"
 state = "added"
+
+[[nodes]]
+id = "web.edge-pane"
+state = "added"
+
+[[nodes]]
+id = "web.session-pane"
+state = "added"

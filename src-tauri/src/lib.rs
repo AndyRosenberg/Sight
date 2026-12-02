@@ -22,6 +22,8 @@ pub fn run(start: Option<PathBuf>) {
             commands::slice,
             commands::node,
             commands::source,
+            commands::edge,
+            commands::sessions,
             commands::open_bundle,
             commands::init_bundle,
             commands::current_bundle,

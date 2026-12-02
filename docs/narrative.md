@@ -106,8 +106,27 @@ The list is deliberately blunt. It catches the most common LLM tics and forces a
 - no `TODO`, `TBD`, or `Lorem ipsum`;
 - every `[[link]]` resolves;
 - node stories do not start with "This";
+- a story does not open with a formula that could open any other document (error), and its first sentence does not restate its summary (warning);
 - em-dash density under two per 100 words (warning);
 - paragraphs under 120 words (warning).
+
+## Not burying the lede
+
+A story has one job on screen: tell a reader who is already looking at the box why the box is there. That reader has the summary, the kind, the anchors, and the children in front of them. The story is the first thing they read that is not a label, so the first sentence is the whole product.
+
+Two checks follow from that, and neither is a style preference.
+
+**A formula is an error.** `This module…`, `The purpose of this file is…`, `This component is responsible for…` — each of those sentences could open any other document in the repository. A sentence that survives being moved to a different file has not described this one. The reader pays a line of attention and learns nothing, and the line is the most valuable one in the file.
+
+**Restating the summary is a warning.** The summary is rendered directly above the story. A first sentence with more than 60% word overlap with it is the same sentence twice, and the second copy has cost the reader the only line they were guaranteed to read.
+
+The shape that passes both: the claim first, in the vocabulary of this system, naming something concrete — a function, a number, a failure. Evidence second. Cost last.
+
+## Edge and session stories
+
+An edge story has the same shape at 120 words. It answers what a label cannot: why these two and not the obvious third.
+
+A session story is the one narrative allowed headings, because it explains a sequence rather than a state. The four moves still apply inside it — what changed, why it went that way, what it cost, what is left — but the reader is walking a line, not looking at a box.
 
 The lint cannot judge whether a story is *true*. That is the human review gate.
 

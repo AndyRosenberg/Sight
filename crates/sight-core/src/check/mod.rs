@@ -37,6 +37,13 @@ const FACTS: [(&str, &[&str]); 6] = [
 
 /// A secret lives in a template or a schema, never in the file that holds
 /// the real value.
+/// An edge story is shorter than a node story. A relation needs a reason,
+/// not a biography.
+const EDGE_WORDS: u32 = 120;
+/// A session story is the longest narrative in the format, because it is
+/// the only one that has to explain a sequence rather than a state.
+const SESSION_WORDS: u32 = 900;
+
 const TEMPLATE_HINTS: [&str; 6] = ["example", "sample", "template", "schema", ".dist", "readme"];
 
 pub fn check(ws: &Workspace) -> Vec<Diagnostic> {
@@ -49,6 +56,8 @@ pub fn check(ws: &Workspace) -> Vec<Diagnostic> {
     domain_maps(ws, &vocab, &mut out);
     features(ws, &vocab, &mut out);
     stories(ws, &mut out);
+    edge_stories(ws, &mut out);
+    sessions(ws, &mut out);
     docs(ws, &mut out);
 
     out.sort_by(|a, b| {
@@ -497,6 +506,133 @@ fn stories(ws: &Workspace, out: &mut Vec<Diagnostic>) {
         prose::prose(&path, &text, ws.budgets.max_words_node, out);
         prose::no_headings(&path, &text, out);
         prose::links(&path, &text, &|t| known(ws, t), out);
+        prose::lede(&path, &text, Some(&node.summary), out);
+    }
+}
+
+/// An edge's story is a paragraph about a relation, so it gets the same
+/// rules as a node story at a smaller budget: no headings, no bullets, the
+/// claim first, and every link must resolve.
+fn edge_stories(ws: &Workspace, out: &mut Vec<Diagnostic>) {
+    let mut graphs: Vec<(&std::path::PathBuf, &MapGraph)> = Vec::new();
+    for node in &ws.nodes {
+        if let Some(map) = &node.map {
+            graphs.push((&node.dir, map));
+        }
+    }
+    for feature in &ws.features {
+        if let Some(map) = &feature.map {
+            graphs.push((&feature.dir, map));
+        }
+    }
+
+    for (dir, map) in graphs {
+        let folder = ws.root.join(dir).join("edges");
+        let mut named: Vec<String> = Vec::new();
+        for edge in &map.edges {
+            let Some(id) = edge.id.as_deref() else {
+                if edge.story.is_none() {
+                    continue;
+                }
+                continue;
+            };
+            named.push(id.to_string());
+            let path = folder.join(format!("{id}.md"));
+            let Some(text) = edge.story.as_deref() else {
+                out.push(Diagnostic::error(
+                    "edge.no_story",
+                    Some(path),
+                    format!("`{id}` is named but `edges/{id}.md` is missing"),
+                ));
+                continue;
+            };
+            prose::prose(&path, text, EDGE_WORDS, out);
+            prose::no_headings(&path, text, out);
+            prose::links(&path, text, &|t| known(ws, t), out);
+            prose::lede(&path, text, edge.label.as_deref(), out);
+        }
+
+        // A file nobody points at is a story about a connection that no
+        // longer exists. It reads as documentation and it is not.
+        for path in prose::sorted_files(&folder, "md") {
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_string();
+            if !named.contains(&stem) {
+                out.push(Diagnostic::warning(
+                    "edge.orphan",
+                    Some(path),
+                    format!("no edge declares `{stem}`"),
+                ));
+            }
+        }
+    }
+}
+
+/// Sessions.
+///
+/// Two rules matter and both are about time. Only one session can be
+/// active, because "what is this change part of" has one answer. And a
+/// closed session must say how it went, because a session with no story is
+/// a branch name.
+fn sessions(ws: &Workspace, out: &mut Vec<Diagnostic>) {
+    let active: Vec<&Session> = ws
+        .sessions
+        .iter()
+        .filter(|s| s.status == SessionStatus::Active)
+        .collect();
+
+    if active.len() > 1 {
+        out.push(Diagnostic::error(
+            "session.multiple_active",
+            Some(active[1].dir.clone()),
+            format!(
+                "{} sessions are active ({}); close all but one",
+                active.len(),
+                active
+                    .iter()
+                    .map(|s| s.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
+    }
+
+    for session in &ws.sessions {
+        let dir = ws.root.join(&session.dir);
+        if session.base.is_none() {
+            out.push(Diagnostic::warning(
+                "session.no_base",
+                Some(dir.join("session.toml")),
+                "no `base` commit, so the session cannot say what it changed",
+            ));
+        }
+        match session.story.as_deref() {
+            Some(text) => {
+                let path = dir.join("story.md");
+                // Sessions are the one narrative with sections, because a
+                // session has a shape in time: what changed, why, what is
+                // left. A node story has no such excuse.
+                prose::prose(&path, text, SESSION_WORDS, out);
+                prose::links(&path, text, &|t| known(ws, t), out);
+                prose::lede(&path, text, Some(&session.title), out);
+            }
+            None if session.status == SessionStatus::Closed => {
+                out.push(Diagnostic::warning(
+                    "session.no_story",
+                    Some(dir.join("story.md")),
+                    "closed session has no story",
+                ));
+            }
+            None => {}
+        }
+        for beat in &session.beats {
+            let path = dir.join("beats").join(format!("{}.md", beat.id));
+            prose::prose(&path, &beat.text, ws.budgets.max_words_beat, out);
+            prose::no_headings(&path, &beat.text, out);
+        }
     }
 }
 

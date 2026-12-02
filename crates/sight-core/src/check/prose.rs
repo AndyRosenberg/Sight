@@ -66,6 +66,110 @@ pub fn prose(file: &Path, text: &str, budget: u32, out: &mut Vec<Diagnostic>) {
     }
 }
 
+/// Openings that put the answer second.
+///
+/// A story is read once, by someone deciding whether to keep reading. The
+/// first sentence is the whole budget for that decision, so it has to carry
+/// the claim rather than the context. Every formula below could open any
+/// other document in the repository, which is the test: if the sentence
+/// would survive a copy-paste into a different file, it is not the lede.
+pub const BURIED: [&str; 12] = [
+    "this module",
+    "this file",
+    "this node",
+    "this crate",
+    "this document",
+    "this section",
+    "the purpose of",
+    "the goal of",
+    "in this",
+    "here we",
+    "as codebases grow",
+    "when working with",
+];
+
+/// The first sentence has to be the claim.
+///
+/// Two failures are mechanical. Opening with a formula that could open
+/// anything buries the lede. Opening with a restatement of the summary
+/// wastes it, because the summary is already on screen above the story —
+/// the reader has read it, and the first line is the only one they are
+/// guaranteed to read twice.
+pub fn lede(file: &Path, text: &str, summary: Option<&str>, out: &mut Vec<Diagnostic>) {
+    let stripped = strip_code(text);
+    let Some(first) = first_sentence(&stripped) else {
+        return;
+    };
+    let lower = first.to_lowercase();
+
+    for formula in BURIED {
+        if lower.starts_with(formula) {
+            out.push(Diagnostic::error(
+                "prose.buries",
+                Some(file.to_path_buf()),
+                format!("opens with `{formula}` — the claim belongs in the first sentence"),
+            ));
+        }
+    }
+
+    if let Some(summary) = summary {
+        let overlap = overlap_ratio(&first, summary);
+        if overlap >= 0.6 {
+            out.push(Diagnostic::warning(
+                "prose.restates",
+                Some(file.to_path_buf()),
+                format!(
+                    "first sentence repeats the summary ({:.0}% of its words) — start after it",
+                    overlap * 100.0
+                ),
+            ));
+        }
+    }
+}
+
+/// Up to the first full stop, question mark, or exclamation, whichever
+/// comes first. Abbreviations are rare enough in a lede to ignore.
+fn first_sentence(text: &str) -> Option<String> {
+    let mut out = String::new();
+    for ch in text.trim_start().chars() {
+        if matches!(ch, '.' | '?' | '!') {
+            break;
+        }
+        if ch == '\n' {
+            if !out.trim().is_empty() {
+                break;
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Share of the shorter sentence's content words that appear in the longer.
+fn overlap_ratio(a: &str, b: &str) -> f32 {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 3)
+            .map(str::to_string)
+            .collect()
+    };
+    let (wa, wb) = (words(a), words(b));
+    // A three-word label is too short to be restated: the comparison would
+    // be noise, and noise in a lint is how a lint gets ignored.
+    if wa.is_empty() || wb.len() < 4 {
+        return 0.0;
+    }
+    let hits = wa.iter().filter(|w| wb.contains(w)).count();
+    (hits as f32 / wa.len().min(wb.len()) as f32).min(1.0)
+}
+
 /// A node story is a paragraph, not a page. Headings are how a story
 /// turns into documentation, so they are refused rather than discouraged.
 pub fn no_headings(file: &Path, text: &str, out: &mut Vec<Diagnostic>) {

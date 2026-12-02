@@ -23,10 +23,19 @@ export interface Subject {
   scope: string | null;
   node: string | null;
   view: "flow" | "dsm" | "outline";
-  pane: "story" | "code";
+  pane: "story" | "code" | "session";
+  /** `from|to|kind` when the subject is a connection rather than a node. */
+  edge: string | null;
 }
 
-export const HOME: Subject = { level: 1, scope: null, node: null, view: "flow", pane: "story" };
+export const HOME: Subject = {
+  level: 1,
+  scope: null,
+  node: null,
+  view: "flow",
+  pane: "story",
+  edge: null,
+};
 
 export function fromQuery(search: string): Subject {
   const p = new URLSearchParams(search);
@@ -36,7 +45,9 @@ export function fromQuery(search: string): Subject {
     scope: p.get("scope") || null,
     node: p.get("node") || null,
     view: p.get("view") === "outline" ? "outline" : p.get("view") === "dsm" ? "dsm" : "flow",
-    pane: p.get("pane") === "code" ? "code" : "story",
+    pane:
+      p.get("pane") === "code" ? "code" : p.get("pane") === "session" ? "session" : "story",
+    edge: p.get("edge") || null,
   };
 }
 
@@ -47,6 +58,7 @@ export function toQuery(s: Subject): string {
   if (s.node) p.set("node", s.node);
   if (s.view !== "flow") p.set("view", s.view);
   if (s.pane !== "story") p.set("pane", s.pane);
+  if (s.edge) p.set("edge", s.edge);
   return p.toString();
 }
 

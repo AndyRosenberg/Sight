@@ -1,4 +1,4 @@
-Boxes, hulls, and edges on an SVG canvas. A hull is a group; a box is a leaf; a box with a chevron is a door. Clicking a door goes in a level, clicking anything else reads it, so the same gesture means "go deeper" only where deeper exists.
+The same gesture means "go deeper" only where deeper exists: a box with a chevron is a door and anything else is something to read. Boxes, hulls, and edges on an SVG canvas; a hull is a group, a box is a leaf.
 
 Selection dims everything outside the neighbourhood instead of removing it. The point of a map is the whole shape, and a filter that hides the rest trades one kind of confusion for another. The dimmed nodes are still there to be found.
 

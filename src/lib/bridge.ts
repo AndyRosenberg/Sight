@@ -95,6 +95,30 @@ export interface NodeDetail {
   anchors: Anchor[];
 }
 
+export interface EdgeDetail {
+  from: string;
+  to: string;
+  from_title: string;
+  to_title: string;
+  kind: string;
+  label: string | null;
+  story: string | null;
+  declared_in: string;
+}
+
+export interface SessionInfo {
+  id: string;
+  title: string;
+  status: string;
+  actor: string | null;
+  started: string | null;
+  base: string | null;
+  feature: string | null;
+  story: string | null;
+  beats: { id: string; text: string }[];
+  dir: string;
+}
+
 export interface SourceFile {
   path: string;
   text: string;
@@ -139,6 +163,9 @@ export const levels = () => call<LevelRow[]>("levels");
 export const slice = (query: SliceQuery) => call<Slice>("slice", { query });
 export const node = (id: string) => call<NodeDetail>("node", { id });
 export const source = (path: string) => call<SourceFile>("source", { path });
+export const edge = (from: string, to: string, kind: string) =>
+  call<EdgeDetail | null>("edge", { from, to, kind });
+export const sessions = () => call<SessionInfo[]>("sessions");
 
 /**
  * Opening a folder is the only thing that changes what the window is

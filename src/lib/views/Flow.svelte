@@ -7,6 +7,7 @@
     match = null,
     onselect,
     ondrill,
+    onedge,
   }: {
     data: Slice;
     selected?: string | null;
@@ -14,6 +15,7 @@
     match?: Set<string> | null;
     onselect: (id: string) => void;
     ondrill: (id: string) => void;
+    onedge?: (from: string, to: string, kind: string) => void;
   } = $props();
 
   let width = $state(800);
@@ -108,7 +110,10 @@
   // A container whose children are already on screen is a group, not a
   // door: clicking it reads the domain, clicking it at the frontier goes in.
   const isDoor = (n: SliceNode) => n.has_children && n.children === 0;
-  const activate = (n: SliceNode) => (isDoor(n) ? ondrill(n.id) : onselect(n.id));
+  // Clicking a box reads it, always. The chevron is the door, because a
+  // domain has a story like anything else and a single click should not
+  // be the only way to lose it.
+  const activate = (n: SliceNode) => onselect(n.id);
 
   const stateColor = (s: string) =>
     s === "added" ? "var(--accent)" : s === "changed" ? "var(--warn)" : "var(--line)";
@@ -150,17 +155,33 @@
           onpointerenter={() => (hovered = n.id)}
           onpointerleave={() => (hovered = null)}
           onclick={() => activate(n)}
+          ondblclick={() => isDoor(n) && ondrill(n.id)}
           onkeydown={(e) => {
-            if (e.key === "Enter" || e.key === " ") activate(n);
+            if (e.key === "Enter") ondrill(n.id);
+            else if (e.key === " ") activate(n);
           }}
         >
           <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={10} class="hull" />
           <text class="hull-label" x={n.x + 12} y={n.y + 16}>{n.title}</text>
           {#if n.internal > 0}
-            <text class="hull-count" x={n.x + n.w - 12} y={n.y + 16}>{n.internal} inside</text>
+            <text class="hull-count" x={n.x + n.w - 24} y={n.y + 16}>{n.internal} inside</text>
           {/if}
           {#if isDoor(n)}
-            <text class="chev" x={n.x + n.w - 12} y={n.y + 16}>&rsaquo;</text>
+            <!-- The chevron is the door, and it is the only thing that goes
+                 in. Reading a domain and opening it are different acts. -->
+            <g
+              class="door"
+              role="button"
+              tabindex="-1"
+              aria-label="Open {n.title}"
+              onclick={(e) => {
+                e.stopPropagation();
+                ondrill(n.id);
+              }}
+            >
+              <rect x={n.x + n.w - 20} y={n.y + 3} width={17} height={17} rx={4} />
+              <text class="chev" x={n.x + n.w - 12} y={n.y + 16}>&rsaquo;</text>
+            </g>
           {/if}
         </g>
       {/each}
@@ -171,13 +192,24 @@
         {#if from && to}
           {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
             (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
-          <path
-            class="edge"
-            class:dim={hot !== null && !isHot}
-            class:hot={isHot}
-            d={edgePath(from, to)}
-            marker-end={isHot ? "url(#arrow-hot)" : "url(#arrow)"}
-          />
+          <g
+            class="edge-group"
+            role="button"
+            tabindex="-1"
+            aria-label="{from.title} to {to.title}, {e.kind}"
+            onclick={() => onedge?.(e.from, e.to, e.kind)}
+          >
+            <!-- A 1px line is not a target. The invisible stroke is the
+                 hit area, so an arrow can be clicked without aiming. -->
+            <path class="edge-hit" d={edgePath(from, to)} />
+            <path
+              class="edge"
+              class:dim={hot !== null && !isHot}
+              class:hot={isHot}
+              d={edgePath(from, to)}
+              marker-end={isHot ? "url(#arrow-hot)" : "url(#arrow)"}
+            />
+          </g>
           {#if isHot && e.count > 1}
             <text
               class="count"
@@ -200,8 +232,10 @@
           onpointerenter={() => (hovered = n.id)}
           onpointerleave={() => (hovered = null)}
           onclick={() => activate(n)}
+          ondblclick={() => expandable && ondrill(n.id)}
           onkeydown={(e) => {
-            if (e.key === "Enter" || e.key === " ") activate(n);
+            if (e.key === "Enter" && expandable) ondrill(n.id);
+            else if (e.key === " " || e.key === "Enter") activate(n);
           }}
         >
           <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={6} class="box" data-band={n.band} />
@@ -213,7 +247,19 @@
             {n.kind}{n.internal > 0 ? ` · ${n.internal} inside` : ""}
           </text>
           {#if expandable}
-            <text class="chev" x={n.x + n.w - 12} y={n.y + 20}>&rsaquo;</text>
+            <g
+              class="door"
+              role="button"
+              tabindex="-1"
+              aria-label="Open {n.title}"
+              onclick={(e) => {
+                e.stopPropagation();
+                ondrill(n.id);
+              }}
+            >
+              <rect x={n.x + n.w - 20} y={n.y + 7} width={17} height={17} rx={4} />
+              <text class="chev" x={n.x + n.w - 12} y={n.y + 20}>&rsaquo;</text>
+            </g>
           {/if}
         </g>
       {/each}
@@ -329,6 +375,24 @@
     font: 10.5px var(--mono);
     fill: var(--muted);
     pointer-events: none;
+  }
+  .door rect {
+    fill: transparent;
+  }
+  .door:hover rect {
+    fill: var(--paper-sunken);
+  }
+  .door:hover .chev {
+    fill: var(--accent);
+  }
+  .edge-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 12;
+    cursor: pointer;
+  }
+  .edge-group:hover .edge {
+    stroke: var(--accent);
   }
   .chev {
     font: 15px var(--sans);

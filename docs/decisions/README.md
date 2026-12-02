@@ -14,3 +14,5 @@ Short records of choices that constrain the product. Each one names the context,
 - [0010 — Levels: the whole application is always visible](0010-levels.md) — amended by 0011
 - [0011 — Cost is proportional to the viewport](0011-viewport-cost.md)
 - [0012 — Layout is a tree, not a graph](0012-layout-is-a-tree.md)
+- [0013 — An edge may have a story](0013-edge-stories.md)
+- [0014 — A session is a folder pinned to a commit](0014-sessions.md)

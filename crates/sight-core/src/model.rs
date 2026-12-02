@@ -339,6 +339,12 @@ pub struct Edge {
     pub kind: String,
     pub state: State,
     pub label: Option<String>,
+    /// A stable name for the prose that explains this connection. The story
+    /// is a sibling file, `edges/<id>.md`, so a relation gets a paragraph
+    /// without turning the map into a document.
+    pub id: Option<String>,
+    /// The story itself, when the file was there.
+    pub story: Option<String>,
 }
 
 /// Positions are presentation only. Deleting a layout changes the picture
@@ -367,6 +373,57 @@ pub struct ViewFile {
     pub options: toml::Table,
     pub filter: Option<toml::Table>,
     pub dir: PathBuf,
+}
+
+/// One moment inside a session where the work changed direction.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Beat {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionStatus {
+    Active,
+    Closed,
+}
+
+impl SessionStatus {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "active" => SessionStatus::Active,
+            "closed" => SessionStatus::Closed,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SessionStatus::Active => "active",
+            SessionStatus::Closed => "closed",
+        }
+    }
+}
+
+/// A bounded episode of work, usually one conversation with an agent.
+///
+/// The session holds one fact that does all the scoping: `base`, the commit
+/// it started from. Everything the session changed is `git diff <base>` —
+/// no bookkeeping, no watcher, nothing that can fall out of step with the
+/// repository. The story is how the session got from one to the other.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub id: String,
+    pub title: String,
+    pub status: SessionStatus,
+    pub actor: Option<String>,
+    pub started: Option<String>,
+    pub base: Option<String>,
+    pub feature: Option<String>,
+    pub dir: PathBuf,
+    pub story: Option<String>,
+    pub beats: Vec<Beat>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -465,6 +522,7 @@ pub struct Workspace {
     pub vocabulary: Vocabulary,
     pub nodes: Vec<Node>,
     pub features: Vec<Feature>,
+    pub sessions: Vec<Session>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -475,6 +533,17 @@ impl Workspace {
 
     pub fn feature(&self, id: &str) -> Option<&Feature> {
         self.features.iter().find(|f| f.id == id)
+    }
+
+    /// The session being written right now, if there is one.
+    pub fn active_session(&self) -> Option<&Session> {
+        self.sessions
+            .iter()
+            .find(|s| s.status == SessionStatus::Active)
+    }
+
+    pub fn session(&self, id: &str) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.id == id)
     }
 
     pub fn has_errors(&self) -> bool {

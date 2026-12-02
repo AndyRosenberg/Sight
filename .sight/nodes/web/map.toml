@@ -42,3 +42,27 @@ kind = "feeds"
 from = "web.nav"
 to = "web.matrix"
 kind = "selects"
+
+[[nodes]]
+id = "web.edge-pane"
+
+[[nodes]]
+id = "web.session-pane"
+
+[[edges]]
+from = "web.app"
+to = "web.edge-pane"
+kind = "renders"
+label = "when an arrow is opened"
+
+[[edges]]
+from = "web.app"
+to = "web.session-pane"
+kind = "renders"
+label = "when the session tab is open"
+
+[[edges]]
+from = "web.flow"
+to = "web.edge-pane"
+kind = "selects"
+label = "a click on the stroke"

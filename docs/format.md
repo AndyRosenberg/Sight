@@ -28,9 +28,16 @@
 │   └── core/
 │       ├── map.toml            # optional: durable domain map
 │       ├── layout.toml         # optional: durable domain layout
+│       ├── edges/              # optional: one story per named edge
+│       │   └── index-reads-model.md
 │       └── workspace-loader/
 │           ├── node.toml
 │           └── story.md
+├── sessions/
+│   └── 001-navigation/
+│       ├── session.toml
+│       ├── story.md
+│       └── beats/
 └── features/
     └── bootstrap/
         ├── feature.toml
@@ -184,8 +191,60 @@ label = "validates on load"
 - Every referenced node must exist under `nodes/`.
 - `state` describes the feature's relationship to the node or edge, not the node's permanent state.
 - `beat` optionally points at a file stem under `beats/`.
-- `label` is a short edge caption, at most 80 characters. Longer explanation belongs in the story.
+- `label` is a short edge caption, at most 80 characters. Longer explanation belongs in the edge story.
 - Default edge kinds: `owns`, `calls`, `reads`, `writes`, `emits`, `listens`, `depends_on`, `implements`, `renders`, `guards`. A workspace may extend the list.
+
+## Edge stories
+
+An edge is a claim — "this calls that" — and a claim with no reason behind it is the weakest thing on the map. An edge may name itself, and the name resolves to a Markdown file beside the map that declared it.
+
+```toml
+[[edges]]
+from = "core.index"
+to = "core.model"
+kind = "reads"
+label = "flattens the model into columns"
+id = "index-reads-model"
+```
+
+```text
+nodes/core/edges/index-reads-model.md
+```
+
+- `id` is a file stem, not a path: it resolves inside `edges/` next to the map that declared the edge. Nothing to get wrong.
+- A named edge with no file is an error (`edge.no_story`). A file with no edge is a warning (`edge.orphan`) — it reads as documentation about a connection that no longer exists.
+- Edge prose gets the same rules as node prose at a smaller budget (120 words): no headings, no bullets, the claim in the first sentence, every `[[link]]` resolving.
+- Edges are asked for one at a time over the API, not carried on every slice. A slice is drawn once; an edge is read once.
+
+## Sessions
+
+A session is a bounded episode of work, usually one conversation with an agent. It exists to answer two questions a diff cannot: what did this work change, and how did we get here.
+
+```text
+.sight/sessions/001-navigation-and-the-matrix/
+├── session.toml
+├── story.md
+└── beats/
+    └── 01-the-breadcrumbs-were-two-questions.md
+```
+
+```toml
+schema = 1
+id = "001-navigation-and-the-matrix"
+title = "Navigation and the matrix"
+status = "active"            # active | closed
+actor = "claude-code"
+base = "8a45ce2"             # the commit the session started from
+feature = "000-base-editor"  # optional
+started_unix = 1780000000
+```
+
+- `base` is the whole scoping mechanism. What the session changed is `git diff <base>`; there is no bookkeeping to fall out of step, and no watcher.
+- At most one session may be `active`. "What is this change part of" has one answer (`session.multiple_active`).
+- A closed session with no `story.md` is a warning (`session.no_story`), because a session with no story is a branch name.
+- A session story is the one narrative that may use headings: what changed, why it went that way, what is left. It explains a sequence rather than a state.
+- Beats are the moments where the work changed direction. They are optional; a session that timestamps every step is a log, not a story.
+- `sight session start <title>`, `end`, `show`, `diff`. The base commit is read from git at the moment of starting, because a session that guesses where it began cannot answer what it changed.
 
 ## Domain maps
 
@@ -285,6 +344,8 @@ rationale = ""
 
 - `story.md` on a node: the durable story of that node.
 - `story.md` on a feature: the arc of the change.
+- `edges/<id>.md`: why two nodes are joined, at most 120 words.
+- `story.md` on a session: how this episode of work got from `base` to here. The only narrative with headings.
 - `beats/*.md`: optional close-ups in the feature walkthrough. Pure prose, ordered by filename. A map node points at a beat with `beat = "<file stem>"`.
 
 Inline links use `[[node.id]]` or `[[feature.id]]` and are validated. They are the only markup beyond ordinary Markdown.
@@ -310,6 +371,9 @@ Errors fail `sight check`. Warnings fail only with `--strict` (used in CI).
 - Broken `[[link]]`.
 - Story exceeds its hard word budget.
 - Story contains a banned phrase.
+- A story opens with a formula that could open any other document (`prose.buries`).
+- A named edge has no `edges/<id>.md` (`edge.no_story`).
+- More than one session is `active` (`session.multiple_active`).
 
 **Warnings**
 - Code-backed node has no story.
@@ -329,6 +393,10 @@ Errors fail `sight check`. Warnings fail only with `--strict` (used in CI).
 - A `flag` `remove_by` is in the past.
 - A `script` with `run_once = true` ran more than 90 days ago.
 - A `job` has no `on_failure`.
+- A story's first sentence restates its own summary (`prose.restates`).
+- `edges/<id>.md` exists and no edge declares `id` (`edge.orphan`).
+- A session has no `base` commit (`session.no_base`).
+- A closed session has no story (`session.no_story`).
 
 ## Coverage
 

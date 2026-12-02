@@ -31,6 +31,7 @@ fn main() {
     let slot = match args[0].as_str() {
         "view" => 1,
         "new" => 2,
+        "session" => 2,
         _ => 0,
     };
     let root = flags
@@ -51,6 +52,7 @@ fn main() {
         "install" => install(&flags),
         "brief" => brief(&root, flags.feature.clone()),
         "new" => new(&root, &flags),
+        "session" => session(&root, &flags),
         other => {
             eprintln!("unknown command `{other}`\n");
             help();
@@ -79,8 +81,13 @@ fn help() {
   sight brief [--feature ID]      Markdown for a coding agent
   sight new feature <slug>        scaffold a feature folder
   sight install [--print]         put this command on the path
+  sight session start <title>     begin a session, pinned to HEAD
+  sight session end [id]          close it
+  sight session show [id]         the story of how it went
+  sight session diff [id]         files changed since the session began
 
-Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --print  --path PATH"
+Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --print  --path PATH
+       --actor NAME  --title TEXT"
     );
 }
 
@@ -109,6 +116,72 @@ fn app(root: PathBuf) -> Result<()> {
         .status()
         .with_context(|| format!("cannot run {}", bin.display()))?;
     std::process::exit(status.code().unwrap_or(0));
+}
+
+/// Sessions: one episode of work, pinned to a commit.
+///
+/// The whole primitive is four verbs over one folder, because the thing it
+/// has to be is cheap enough that an agent starts one without being asked.
+fn session(root: &PathBuf, flags: &Flags) -> Result<()> {
+    let verb = flags.positional.first().map(String::as_str).unwrap_or("show");
+    // A session id is a folder name, so it never contains a separator and it
+    // is never `.`. That is the whole rule for telling an id apart from the
+    // bundle path, which shares the same positional slot.
+    let id = flags
+        .positional
+        .get(1)
+        .map(String::as_str)
+        .filter(|a| !a.contains(std::path::MAIN_SEPARATOR) && *a != ".");
+    match verb {
+        "start" => {
+            let title = flags
+                .positional
+                .get(1)
+                .cloned()
+                .or_else(|| flags.title.clone())
+                .context("usage: sight session start <title>")?;
+            let dir = sight_core::api::session_start(
+                root,
+                &title,
+                flags.feature.as_deref(),
+                flags.actor.as_deref(),
+            )?;
+            println!("{dir}");
+            println!("write story.md as you go; `sight session end` when the work stops");
+        }
+        "end" | "close" => {
+            let closed = sight_core::api::session_close(root, id)?;
+            println!("closed {closed}");
+        }
+        "diff" => {
+            for file in sight_core::api::session_changed(root, id)? {
+                println!("{file}");
+            }
+        }
+        "show" | "list" => {
+            let sessions = sight_core::api::sessions(root)?;
+            if sessions.is_empty() {
+                println!("no sessions");
+                return Ok(());
+            }
+            for s in sessions.iter().filter(|s| id.is_none_or(|w| w == s.id)) {
+                println!("{}  {}  [{}]", s.id, s.title, s.status);
+                if let Some(base) = &s.base {
+                    println!("  from {base}");
+                }
+                if let Some(story) = &s.story {
+                    println!();
+                    for line in story.lines() {
+                        println!("  {line}");
+                    }
+                }
+            }
+        }
+        other => anyhow::bail!(
+            "`session {other}` is not a verb; try start, end, show, or diff"
+        ),
+    }
+    Ok(())
 }
 
 /// Hand a coding agent the shape of the work, not the work.
@@ -330,6 +403,10 @@ struct Flags {
     print: bool,
     /// The feature kind for `sight new`, e.g. `bug`.
     kind: Option<String>,
+    /// Who is working, for `sight session start`.
+    actor: Option<String>,
+    /// The title, when a positional would be awkward.
+    title: Option<String>,
     positional: Vec<String>,
 }
 
@@ -367,6 +444,8 @@ impl Flags {
                 "--port" => f.port = value().and_then(|v| v.parse().ok()),
                 "--print" => f.print = true,
                 "--kind" => f.kind = value(),
+                "--actor" => f.actor = value(),
+                "--title" => f.title = value(),
                 _ if !arg.starts_with("--") => f.positional.push(arg.to_string()),
                 _ => {}
             }

@@ -51,6 +51,7 @@ sight brief                        # Markdown for a coding agent
 - [Keymap](docs/keymap.md) — actions, contexts, presets, shortcuts.
 - [Architecture](docs/architecture.md) — stack, modules, data flow, windows.
 - [References](docs/references.md) — Zed, VS Code, CodeMirror, tree-sitter, LSP, Lattix, Sourcetrail, sigma.js.
+- [Release](docs/release.md) — what a tag promises and the boxes still unticked.
 - [Decisions](docs/decisions/) — the ADRs, including why there is no DSL and why layout is a tree.
 
 ## The bet

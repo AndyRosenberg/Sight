@@ -1,0 +1,129 @@
+<script lang="ts">
+  import type { EdgeDetail } from "../bridge";
+  import { render } from "../markdown";
+
+  /**
+   * One connection.
+   *
+   * An arrow is the smallest claim the map makes — "this calls that" — and
+   * until now it was the only claim with nothing behind it. The story here
+   * is why the two are joined, which is usually the sentence a reader needs
+   * before either node's own story makes sense.
+   */
+  let {
+    edge,
+    onselect,
+  }: {
+    edge: EdgeDetail;
+    onselect: (id: string) => void;
+  } = $props();
+
+  const html = $derived(edge.story ? render(edge.story, () => undefined) : null);
+</script>
+
+<article class="edge scroll">
+  <header>
+    <div class="kind">connection · {edge.kind}</div>
+    <h1>
+      <button onclick={() => onselect(edge.from)}>{edge.from_title}</button>
+      <span class="arrow">→</span>
+      <button onclick={() => onselect(edge.to)}>{edge.to_title}</button>
+    </h1>
+    {#if edge.label}
+      <p class="summary">{edge.label}</p>
+    {/if}
+  </header>
+
+  {#if html}
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it with html:false -->
+    <div class="prose" role="document">{@html html}</div>
+  {:else}
+    <p class="none">
+      No story on this arrow. Name it in the map and write <code>edges/&lt;id&gt;.md</code> beside
+      it, and the reason appears here.
+    </p>
+  {/if}
+
+  <section class="anchors">
+    <div class="kind">Declared in</div>
+    <p class="path">{edge.declared_in}</p>
+  </section>
+</article>
+
+<style>
+  .edge {
+    padding: 26px 30px 40px;
+    overflow-y: auto;
+    height: 100%;
+  }
+  header {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 14px;
+    margin-bottom: 20px;
+  }
+  .kind {
+    font: 10px var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  h1 {
+    font: 500 19px/1.35 var(--serif);
+    margin: 0;
+    color: var(--ink);
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h1 button {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    border-bottom: 1px solid transparent;
+  }
+  h1 button:hover {
+    border-bottom-color: var(--accent);
+    color: var(--accent);
+  }
+  .arrow {
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 14px;
+  }
+  .summary {
+    font: 13.5px/1.5 var(--serif);
+    color: var(--muted);
+    margin: 8px 0 0;
+  }
+  .prose {
+    font: 15px/1.72 var(--serif);
+    color: var(--ink-soft);
+  }
+  .none {
+    font: 13px/1.6 var(--sans);
+    color: var(--muted);
+    background: var(--paper-sunken);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .none code {
+    font: 12px var(--mono);
+    color: var(--ink-soft);
+  }
+  .anchors {
+    margin-top: 26px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  .path {
+    font: 11.5px var(--mono);
+    color: var(--muted);
+    word-break: break-all;
+    margin: 0;
+  }
+</style>

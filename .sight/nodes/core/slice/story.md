@@ -1,4 +1,4 @@
-A slice is the answer to one question: which nodes and edges are visible at this level, inside this viewport, and where does each box go. It is the only thing that crosses to the client, and it is deliberately smaller than the model — a view that has the whole system cannot accidentally render all of it.
+Nothing bigger than a screenful crosses to the client. That is smaller than the model on purpose: a view that holds everything can accidentally draw everything, and a view that holds a slice cannot.
 
 The request carries a level, an optional scope, an optional viewport, a limit, and an optional feature. Truncation is always reported with the true total, so a client can say "showing 300 of 4,812" instead of quietly lying. The order is deterministic: state, then id. Two identical requests produce identical bytes, which is what makes screenshots and diffs usable as tests.
 
