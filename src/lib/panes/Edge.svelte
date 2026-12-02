@@ -32,6 +32,22 @@
     {#if edge.label}
       <p class="summary">{edge.label}</p>
     {/if}
+    <!-- Two facts belong beside the arrow rather than in its story: when
+         the path is taken, and how many of the far end it names. -->
+    {#if edge.when || edge.cardinality}
+      <dl class="facts">
+        {#if edge.when}
+          <dt>When</dt>
+          <dd>{edge.when}</dd>
+        {/if}
+        {#if edge.cardinality}
+          <dt>Holds</dt>
+          <dd>
+            {edge.cardinality === "many" ? "many" : "one"}{edge.optional ? ", may be none" : ""}
+          </dd>
+        {/if}
+      </dl>
+    {/if}
   </header>
 
   {#if html}
@@ -55,6 +71,24 @@
     padding: 26px 30px 40px;
     overflow-y: auto;
     height: 100%;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 14px;
+    margin: 14px 0 0;
+    font: 12px var(--sans);
+  }
+  .facts dt {
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 10px;
+    padding-top: 2px;
+  }
+  .facts dd {
+    margin: 0;
+    color: var(--fg);
   }
   header {
     border-bottom: 1px solid var(--line);

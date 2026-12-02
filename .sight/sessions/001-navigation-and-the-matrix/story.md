@@ -14,13 +14,13 @@ The prose check learned to read the first sentence. It found twelve stories in t
 
 The navigation question started as "breadcrumbs or a back button" and turned out to be two different questions wearing one word. Obsidian needs a plugin for the hierarchical half because a wiki link is a flat edge with no type; here the id is already a path, so that half is free. The session half is not free anywhere, and the cheapest place to keep it turned out to be the browser.
 
-The edge story was the hard one, because an edge is not a folder and the format is built on folders. Naming the edge and putting its prose beside the map keeps the rule intact: a name resolves to a file next to the thing that declared it, the same way an anchor resolves to a symbol next to the code.
+The edge story was the hard one, because an edge is not a folder and the whole format rests on folders. Naming the edge and putting its prose beside the map keeps the rule intact: a name resolves to a file next to the thing that declared it, the same way an anchor resolves to a symbol next to the code.
 
-The lede check was written before the stories were fixed, deliberately. A lint that passes on its author's prose is a lint that has not been tested.
+I wrote the lede check before fixing the stories, deliberately. A lint that passes on its author's prose is a lint that has not been tested.
 
 ## What is left
 
-The session scope is a file list and not yet a filter on the map. `sight session diff` prints the files; nothing draws them yet. Live mode still has no socket, so a session is written by the agent at the end rather than appended to as it happens. Both are the same next step, and it is the one that makes the map move while the agent works.
+The session scope is a file list and not yet a filter on the map. `sight session diff` prints the files; nothing draws them yet. Live mode still has no socket, so the agent writes the session at the end rather than appending to it as it happens. Both are the same next step, and it is the one that makes the map move while the agent works.
 
 ## What this session is for
 

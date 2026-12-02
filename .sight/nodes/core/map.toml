@@ -51,6 +51,7 @@ id = "slice-reads-level"
 from = "core.slice"
 to = "core.layout"
 kind = "reads"
+id = "slice-reads-layout"
 label = "asks where the boxes go"
 
 [[edges]]

@@ -8,8 +8,9 @@ use std::path::PathBuf;
 
 use sight_core::api;
 use sight_core::slice::Slice;
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use crate::recent;
 use crate::state::Root;
 
 #[tauri::command]
@@ -94,17 +95,27 @@ pub fn sessions(root: State<Root>) -> Result<Vec<api::SessionInfo>, String> {
 /// Opening a folder is the one command that changes what the window is
 /// looking at, so it is the one command that writes state.
 #[tauri::command]
-pub fn open_bundle(root: State<Root>, path: String) -> Result<api::WorkspaceInfo, String> {
+pub fn open_bundle(
+    app: AppHandle,
+    root: State<Root>,
+    path: String,
+) -> Result<api::WorkspaceInfo, String> {
     let path = PathBuf::from(path);
     let opened = root.set(path)?;
+    recent::write(&app, &opened);
     api::workspace(&opened).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
-pub fn init_bundle(root: State<Root>, path: String) -> Result<api::WorkspaceInfo, String> {
+pub fn init_bundle(
+    app: AppHandle,
+    root: State<Root>,
+    path: String,
+) -> Result<api::WorkspaceInfo, String> {
     let path = PathBuf::from(path);
     api::init(&path).map_err(|e| format!("{e:#}"))?;
     let opened = root.set(path)?;
+    recent::write(&app, &opened);
     api::workspace(&opened).map_err(|e| format!("{e:#}"))
 }
 

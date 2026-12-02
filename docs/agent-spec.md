@@ -143,9 +143,31 @@ id = "loader-reads-anchor"
 
 An edge may name itself with `id`. The name is a file stem: the prose goes in `edges/<id>.md` beside the map that declared it. Name an edge when the reason for the arrow is not obvious from its label, which is most arrows. A named edge with no file is an error.
 
+An edge may also carry the condition it applies under:
+
+```toml
+[[edges]]
+from = "api.flows"
+to = "notify.mail"
+kind = "emits"
+label = "the mail about a flow"
+id = "mail-after"
+when = "When the transaction committed"
+cardinality = "many"
+optional = true
+```
+
+`when` is written the way a person says it, opening with `When`, `If`, `Unless`, `Once`, or `While`, and it names the thing it is about. The checker refuses anything else, because "the team matches" is a fragment and leaves the reader asking what matches. Twelve words at most: it is read on the arrow.
+
+A condition is never a node. It has no independent identity, and a box for it would double the count to say what a caption already says.
+
+`cardinality` is `one` or `many` for the target side. `optional` means the arrow may be absent, and it needs `cardinality`. When several edges collapse into one line between two hulls, the merged edge carries none of their attributes — there is no honest way to pick which of nine conditions survived.
+
 ### 4b. `edges/<id>.md`
 
-Why these two are joined, in 120 words or fewer. No headings, no bullets.
+Why these two are joined, in 120 words or fewer. No headings, no bullets. Every edge may have one; a `when` with no story behind it is a caption nobody explained.
+
+Write in the active voice and name the actor. "The notifier queues the mail after we commit" tells a reader who does what; "the mail is queued after the transaction commits" hides both actors and says less in more words. The checker flags the second.
 
 ```markdown
 The loader reads an anchor before it has a symbol, because the map has to be

@@ -14,3 +14,16 @@ WORKLOG.md
 
 # Staged by `mise run sidecar` from the release build.
 src-tauri/binaries/
+
+# A cache the CLI rebuilds from the files beside it, and a socket that only
+# exists while `sight serve` runs. Neither is part of a bundle.
+.sight/index.bin
+*.sock
+
+# Editor and OS noise, and the one thing that must never be committed.
+.vscode/
+.idea/
+.env
+.env.*
+*.pem
+*.key

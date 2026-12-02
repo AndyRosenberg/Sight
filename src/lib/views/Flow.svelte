@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Slice, SliceNode } from "../bridge";
+  import type { Slice, SliceEdge, SliceNode } from "../bridge";
 
   let {
     data,
@@ -117,6 +117,62 @@
     return `M${from.x + from.w},${sy} C${bow},${sy} ${bow},${ey} ${to.x + to.w},${ey}`;
   }
 
+  /** A point `t` along the curve `edgePath` would draw. */
+  function pointOnEdge(from: SliceNode, to: SliceNode, t: number) {
+    const vertical = to.y > from.y + from.h + 16;
+    const x1 = vertical ? from.x + from.w / 2 : from.x + from.w;
+    const y1 = vertical ? from.y + from.h : from.y + from.h / 2;
+    const x2 = vertical ? to.x + to.w / 2 : to.x + to.w;
+    const y2 = vertical ? to.y : to.y + to.h / 2;
+    const bow = Math.max(from.x + from.w, to.x + to.w) + 36;
+    const c1 = vertical ? { x: x1, y: y1 + Math.max(24, (y2 - y1) * 0.45) } : { x: bow, y: y1 };
+    const c2 = vertical ? { x: x2, y: y2 - Math.max(24, (y2 - y1) * 0.45) } : { x: bow, y: y2 };
+    const u = 1 - t;
+    return {
+      x: u * u * u * x1 + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * x2,
+      y: u * u * u * y1 + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * y2,
+    };
+  }
+
+  /**
+   * Where each condition is written.
+   *
+   * Two branches leaving one node land at nearly the same height, so their
+   * captions would sit on top of each other. Grouping by source and fanning
+   * the offsets keeps every condition readable, and placing them near the
+   * departure says what they are: a condition on leaving, not a name for
+   * the box at the other end.
+   */
+  const whenAt = $derived.by(() => {
+    const groups = new Map<string, SliceEdge[]>();
+    for (const e of data.edges) {
+      if (!e.when) continue;
+      const list = groups.get(e.from) ?? [];
+      list.push(e);
+      groups.set(e.from, list);
+    }
+    const placed = new Map<string, { x: number; y: number; text: string }>();
+    for (const list of groups.values()) {
+      list.sort((a, b) => (byId.get(a.to)?.x ?? 0) - (byId.get(b.to)?.x ?? 0));
+      list.forEach((e, i) => {
+        const from = byId.get(e.from);
+        const to = byId.get(e.to);
+        if (!from || !to) return;
+        const p = pointOnEdge(from, to, 0.45);
+        placed.set(`${e.from}->${e.to}->${e.kind}`, {
+          x: p.x,
+          y: p.y + (i - (list.length - 1) / 2) * 13,
+          text: e.when,
+        });
+      });
+    }
+    return placed;
+  });
+
+  /** `1`, `many`, and whether the far end may be absent. */
+  const cardinalityMark = (e: SliceEdge) =>
+    e.cardinality ? (e.optional ? (e.cardinality === "many" ? "0..*" : "0..1") : e.cardinality === "many" ? "*" : "1") : "";
+
   // A container whose children are already on screen is a group, not a
   // door: clicking it reads the domain, clicking it at the frontier goes in.
   const isDoor = (n: SliceNode) => n.has_children && n.children === 0;
@@ -226,24 +282,52 @@
         {#if from && to}
           {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
             (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
+          {@const when = whenAt.get(`${e.from}->${e.to}->${e.kind}`)}
+          {@const card = cardinalityMark(e)}
           <g
             class="edge-group"
             role="button"
             tabindex="-1"
-            aria-label="{from.title} to {to.title}, {e.kind}"
+            aria-label="{from.title} to {to.title}, {e.kind}{e.when ? `, when ${e.when}` : ''}{e.has_story ? ', with a story' : ''}"
+            onpointerdown={(e) => e.stopPropagation()}
             onclick={() => onedge?.(e.from, e.to, e.kind)}
           >
             <!-- A 1px line is not a target. The invisible stroke is the
-                 hit area, so an arrow can be clicked without aiming. -->
+                 hit area, so an arrow can be clicked without aiming.
+                 The pointerdown is stopped for the same reason a box stops
+                 it: the canvas captures the pointer to pan, and a captured
+                 pointer delivers the click to the canvas instead of here. -->
             <path class="edge-hit" d={edgePath(from, to)} />
             <path
               class="edge"
               class:dim={hot !== null && !isHot}
               class:hot={isHot}
+              class:conditional={Boolean(e.when)}
               d={edgePath(from, to)}
               marker-end={isHot ? "url(#arrow-hot)" : "url(#arrow)"}
             />
+            <!-- An arrow with prose gets a dot, so the reader knows there is
+                 something to open before clicking. Placed past the halfway
+                 point because a condition sits near the departure. -->
+            {#if e.has_story}
+              {@const dot = pointOnEdge(from, to, 0.72)}
+              <circle class="story-dot" class:dim={hot !== null && !isHot} cx={dot.x} cy={dot.y} r="2.6" />
+            {/if}
           </g>
+          <!-- The condition belongs on the line, because it is a property
+               of this path and not of either end. The halo is what makes
+               text legible over a stroke without drawing a box. -->
+          {#if when}
+            <text class="when" class:dim={hot !== null && !isHot} x={when.x} y={when.y}>{when.text}</text>
+          {/if}
+          {#if card}
+            <text
+              class="card"
+              class:dim={hot !== null && !isHot}
+              x={to.x + to.w / 2 + 7}
+              y={to.y - 3}
+            >{card}</text>
+          {/if}
           {#if isHot && e.count > 1}
             <text
               class="count"
@@ -356,6 +440,36 @@
     text-anchor: middle;
   }
 
+  /* A path that is not always taken is drawn broken. The caption says
+     when; the break says there is a when. */
+  .edge.conditional {
+    stroke-dasharray: 5 3;
+  }
+
+  .when {
+    font: 500 10px var(--sans);
+    fill: var(--ink-2, var(--fg));
+    text-anchor: middle;
+    dominant-baseline: middle;
+    stroke: var(--paper);
+    stroke-width: 3.5px;
+    paint-order: stroke;
+    pointer-events: none;
+  }
+
+  .card {
+    font: 600 10px var(--mono);
+    fill: var(--muted);
+    stroke: var(--paper);
+    stroke-width: 3px;
+    paint-order: stroke;
+    pointer-events: none;
+  }
+  .when.dim,
+  .card.dim {
+    opacity: 0.3;
+  }
+
   .node {
     cursor: pointer;
     transition: opacity 140ms;
@@ -444,6 +558,19 @@
     stroke: transparent;
     stroke-width: 12;
     cursor: pointer;
+  }
+  /* A dot means the arrow has prose behind it. It is the only thing on the
+     line that is not a fact about the graph. */
+  .story-dot {
+    fill: var(--accent);
+    pointer-events: none;
+    transition: opacity 140ms;
+  }
+  .story-dot.dim {
+    opacity: 0.3;
+  }
+  .edge-group:hover .story-dot {
+    fill: var(--edge-hot);
   }
   .edge-group:hover .edge {
     stroke: var(--accent);

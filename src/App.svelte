@@ -115,7 +115,12 @@
         sessions.find((s) => s.status === "active")?.id ?? sessions[sessions.length - 1]?.id ?? null;
       await reload();
 
-      if (start.edge) await readEdge(start.edge, false);
+      if (start.edge) {
+        // The subject is derived from `edgeKey`, so opening an arrow from a
+        // URL has to set both, or the next move in the app would forget it.
+        edgeKey = start.edge;
+        await readEdge(start.edge, false);
+      }
       if (start.node) await apply(start, false);
     } catch (e) {
       // A folder with no bundle is not a failure, it is the first screen.
@@ -403,7 +408,10 @@
     </div>
 
     <nav class="crumbs" aria-label="Breadcrumb">
-      {#each crumbs as crumb, i (crumb.id ?? "root")}
+      <!-- The root and an arrow both have no id, so the key falls back to
+           the position: two crumbs that are both "here" are still two
+           different places, and a duplicate key throws. -->
+      {#each crumbs as crumb, i (crumb.id ?? `here-${i}`)}
         {#if i > 0}<span class="sep">›</span>{/if}
         {#if crumb.here}
           <span class="crumb here" aria-current="page">{crumb.label}</span>

@@ -35,12 +35,32 @@ One moment in the walkthrough. Start in the middle of the action. 90–260 words
 
 - **Name real things.** `Workspace::load`, `map.toml`, 150 ms, `sight check`.
 - **Prefer verbs to nominalizations.** "The loader refuses a partial index," not "The loader performs validation of the index."
-- **Use active voice.** "The reader refetches the node," not "The node is refetched by the reader."
+- **Name the actor, then the verb, then the thing it acts on.** "The reader refetches the node," not "The node is refetched by the reader."
 - **One idea per paragraph.** Two to five sentences.
 - **No adjectives you cannot check.** "Robust", "seamless", and "comprehensive" describe nothing.
 - **No throat-clearing.** Never open with "In this document", "This module is responsible for", or "It is important to note".
 - **No bullet lists in prose.** If the material is genuinely a list, it belongs in TOML, not a story.
 - **No headings in node stories.** Feature stories may use `##` for the four moves.
+
+## Active voice, mechanically
+
+Passive voice is not a matter of taste here. A passive sentence hides the actor, and the actor is the only part of a story a reader cannot recover from the code. "The mail is queued after the transaction commits" leaves the reader asking who queues it and who commits. The answer — the notifier queues it, we commit — is the whole content of the sentence, and the sentence threw it away.
+
+The shape is fixed. Active: actor, verb, target. Passive: a form of *be* (`is`, `are`, `was`, `were`, `be`, `been`, `being`, `am`), then a past participle, and often `by` and the actor last, or no actor at all.
+
+`sight check` looks for that shape. It carries a list of participles whose actor matters — `queued`, `sent`, `written`, `created`, `stored`, `built`, `dropped`, `told`, `taken`, `read`, `shown`, and the rest of the irregular ones, because a rule that only catches `-ed` misses half of English. It skips adverbs between the auxiliary and the participle, so "is quietly dropped" is still caught. A participle followed by `by` is an error; a participle with no actor at all is a warning, since some of those are legitimate states ("the file is gone").
+
+Two rewrites that pass:
+
+> The notifier queues the mail after we commit the transaction.
+
+> The controller drops an empty row before the insert.
+
+Some passives are not sentences. A heading is a label, and a table row is a fact; the checker skips both, and skips anything inside a code span or fence. Everything else is a sentence and gets the rule.
+
+## Conditions are sentences
+
+A `when` on an edge is read on the arrow, and it has to be the sentence a person would say out loud. `edge.when_voice` refuses a `when` that does not open with `When`, `If`, `Unless`, `Once`, or `While`, or that names nothing: "the team matches" matches what? "When the flow belongs to a team you are in" is a condition a reader can check against the code. It also gets the voice rule, because a condition is prose.
 
 ## The rewrite test
 
@@ -107,6 +127,8 @@ The list is deliberately blunt. It catches the most common LLM tics and forces a
 - every `[[link]]` resolves;
 - node stories do not start with "This";
 - a story does not open with a formula that could open any other document (error), and its first sentence does not restate its summary (warning);
+- no passive construction around a verb whose actor matters (error with `by`, warning without);
+- every `when` on an edge opens with `When`, `If`, `Unless`, `Once`, or `While` and names something (error);
 - em-dash density under two per 100 words (warning);
 - paragraphs under 120 words (warning).
 
@@ -124,7 +146,7 @@ The shape that passes both: the claim first, in the vocabulary of this system, n
 
 ## Edge and session stories
 
-An edge story has the same shape at 120 words. It answers what a label cannot: why these two and not the obvious third.
+An edge story has the same shape at 120 words. It answers what a label cannot: why these two and not the obvious third. Every edge may have one, not only the conditional ones — the arrow between two boxes is where the reason lives, and a `when` with no story behind it is a caption nobody explained.
 
 A session story is the one narrative allowed headings, because it explains a sequence rather than a state. The four moves still apply inside it — what changed, why it went that way, what it cost, what is left — but the reader is walking a line, not looking at a box.
 

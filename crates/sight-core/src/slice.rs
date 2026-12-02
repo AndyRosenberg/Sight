@@ -59,6 +59,16 @@ pub struct SliceEdge {
     pub kind: String,
     pub count: u32,
     pub state: &'static str,
+    /// The condition on this path, when the edge stands for exactly one
+    /// original edge. Empty when unconditional or ambiguous.
+    pub when: String,
+    /// `one` or `many`, when the edge stands for exactly one relation.
+    pub cardinality: Option<&'static str>,
+    /// The target may be absent. Meaningless without a cardinality.
+    pub optional: bool,
+    /// Prose exists for this arrow, so it can be opened. A merged edge says
+    /// no: it stands for several relations and may explain none of them.
+    pub has_story: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -240,10 +250,24 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
             } else {
                 state_of(&to)
             };
+            // A merged edge is a summary of several relations, so it
+            // carries none of their attributes: showing one of three
+            // conditions would be a lie told in the singular.
+            let only = if e.count == 1 {
+                idx.edges.get(e.sample as usize)
+            } else {
+                None
+            };
             SliceEdge {
                 kind: idx.edge_kind_name(e.kind).to_string(),
                 count: e.count,
                 state: state.as_str(),
+                when: only
+                    .map(|r| idx.edge_when(r).to_string())
+                    .unwrap_or_default(),
+                cardinality: only.and_then(|r| r.cardinality()).map(|c| c.as_str()),
+                optional: only.map(|r| r.optional).unwrap_or(false),
+                has_story: only.map(|r| r.has_story).unwrap_or(false),
                 from,
                 to,
             }

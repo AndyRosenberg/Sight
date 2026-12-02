@@ -60,6 +60,11 @@ pub struct CoarseEdge {
     pub kind: u8,
     /// How many original edges this one stands for.
     pub count: u32,
+    /// Index into `Index::edges` of the first original edge behind this one.
+    /// When `count` is 1 the attributes of that edge are the attributes of
+    /// this one; when it is more they are not, and a view says nothing
+    /// rather than picking one of several truths.
+    pub sample: u32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -117,9 +122,9 @@ pub fn coarsen(idx: &Index, level: u8) -> Coarse {
     }
 
     // Lift, then merge parallel edges.
-    let mut merged: std::collections::HashMap<(u32, u32, u8), u32> = Default::default();
+    let mut merged: std::collections::HashMap<(u32, u32, u8), (u32, u32)> = Default::default();
     let mut internal: std::collections::HashMap<u32, u32> = Default::default();
-    for e in &idx.edges {
+    for (at, e) in idx.edges.iter().enumerate() {
         let (src, dst) = (rep[e.src as usize], rep[e.dst as usize]);
         if src == u32::MAX || dst == u32::MAX {
             continue;
@@ -127,17 +132,19 @@ pub fn coarsen(idx: &Index, level: u8) -> Coarse {
         if src == dst {
             *internal.entry(src).or_default() += 1;
         } else {
-            *merged.entry((src, dst, e.kind)).or_default() += 1;
+            let slot = merged.entry((src, dst, e.kind)).or_insert((0, at as u32));
+            slot.0 += 1;
         }
     }
 
     let mut edges: Vec<CoarseEdge> = merged
         .into_iter()
-        .map(|((src, dst, kind), count)| CoarseEdge {
+        .map(|((src, dst, kind), (count, sample))| CoarseEdge {
             src,
             dst,
             kind,
             count,
+            sample,
         })
         .collect();
     edges.sort_by_key(|e| (e.src, e.dst, e.kind));

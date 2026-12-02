@@ -16,6 +16,11 @@ impl Root {
         Root(Mutex::new(start))
     }
 
+    /// Whether anything has been opened yet.
+    pub fn is_empty(&self) -> bool {
+        self.0.lock().map(|r| r.is_none()).unwrap_or(true)
+    }
+
     /// The current bundle, or an error the frontend can show verbatim.
     pub fn get(&self) -> Result<PathBuf, String> {
         self.0

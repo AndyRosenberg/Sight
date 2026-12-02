@@ -16,3 +16,5 @@ Short records of choices that constrain the product. Each one names the context,
 - [0012 — Layout is a tree, not a graph](0012-layout-is-a-tree.md)
 - [0013 — An edge may have a story](0013-edge-stories.md)
 - [0014 — A session is a folder pinned to a commit](0014-sessions.md)
+- [0015 — Conditions live on edges](0015-edge-attributes.md)
+- [0016 — Prose names its actor](0016-voice.md)

@@ -4,4 +4,4 @@ Level pills show node counts, so the reader can see what a click costs before ma
 
 The URL is the subject. `?level=2&node=editor.buffer&pane=code` opens exactly that, which is how a second window is opened and how a screenshot asks for the same thing a click would. There is no separate state store to keep in sync, because the address bar is the store and it is already shareable.
 
-Planned anchors do not error. A node whose code has not been written shows a story and a note, because a map that refuses to describe what has not been built yet can only ever describe the past.
+Planned anchors do not error. A node whose code nobody has written yet shows a story and a note, because a map that refuses to describe what nobody has built yet can only ever describe the past.

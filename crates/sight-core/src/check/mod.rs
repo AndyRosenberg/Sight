@@ -282,6 +282,7 @@ fn domain_maps(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>)
                     format!("edge kind `{}` is not in vocabulary", edge.kind),
                 ));
             }
+            edge_attributes(edge, &file, out);
         }
 
         layout_coverage(&dir.join("layout.toml"), &ids, true, out);
@@ -357,6 +358,7 @@ fn features(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>) {
                         format!("edge kind `{}` is not in vocabulary", edge.kind),
                     ));
                 }
+                edge_attributes(edge, &mfile, out);
             }
 
             layout_coverage(&dir.join("layout.toml"), &map_ids, false, out);
@@ -453,6 +455,96 @@ fn features(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>) {
                 ));
             }
         }
+    }
+}
+
+/// What an edge may say about itself beyond its kind.
+///
+/// A condition is a sentence a reader has to act on, so it gets the same
+/// budget as a caption. A cardinality is one of two words; anything else is
+/// a typo that would draw as nothing.
+/// Why a condition has a voice rule at all.
+///
+/// A `when` is the one place a reader learns that data does not always move,
+/// and they read it in the middle of an arrow, looking for the answer to
+/// "why did nothing happen?". A fragment makes them guess what was being
+/// tested: "the team matches" matches what? A sentence names the subject and
+/// the state, so it answers the question without a second file.
+fn voice(cond: &str) -> Option<String> {
+    const OPENERS: [&str; 5] = ["when", "if", "unless", "once", "while"];
+    let mut words = cond.split_whitespace();
+    let first = words.next().unwrap_or("").to_ascii_lowercase();
+    if !OPENERS.contains(&first.as_str()) {
+        return Some("does not start with When or If".to_string());
+    }
+    // "When demo" is a sentence opener and nothing else: a condition has to
+    // name something and say what is true of it.
+    if words.count() < 3 {
+        return Some("is too short to name what is being tested".to_string());
+    }
+    None
+}
+
+fn edge_attributes(edge: &crate::model::Edge, file: &Path, out: &mut Vec<Diagnostic>) {
+    if let Some(cond) = &edge.when {
+        let words = cond.split_whitespace().count();
+        if cond.trim().is_empty() {
+            out.push(Diagnostic::error(
+                "edge.empty_when",
+                Some(file.to_path_buf()),
+                format!(
+                    "edge {} -> {} has an empty `when`; drop the key or say the condition",
+                    edge.from, edge.to
+                ),
+            ));
+        } else if words > 12 {
+            out.push(Diagnostic::error(
+                "edge.long_when",
+                Some(file.to_path_buf()),
+                format!(
+                    "`when` on {} -> {} is {words} words; a condition is read on the arrow, so keep it to 12",
+                    edge.from, edge.to
+                ),
+            ));
+        } else {
+            // A condition is prose too, and it is read in the middle of an
+            // arrow where the actor is the whole answer.
+            crate::check::prose::passive(file, cond, out);
+        }
+        if let Some(problem) = voice(cond) {
+            out.push(Diagnostic::error(
+                "edge.when_voice",
+                Some(file.to_path_buf()),
+                format!(
+                    "`when` on {} -> {} {problem}; write the sentence a person would say, like `When the flow belongs to a team you are in`",
+                    edge.from, edge.to
+                ),
+            ));
+        }
+    }
+
+    if let Some(card) = &edge.cardinality {
+        if crate::model::Cardinality::parse(card).is_none() {
+            out.push(Diagnostic::error(
+                "edge.bad_cardinality",
+                Some(file.to_path_buf()),
+                format!(
+                    "cardinality `{card}` on {} -> {} is not `one` or `many`",
+                    edge.from, edge.to
+                ),
+            ));
+        }
+    }
+
+    if edge.optional == Some(true) && edge.cardinality.is_none() {
+        out.push(Diagnostic::error(
+            "edge.optional_without_cardinality",
+            Some(file.to_path_buf()),
+            format!(
+                "edge {} -> {} is optional but has no cardinality; `0..1` needs the `1`",
+                edge.from, edge.to
+            ),
+        ));
     }
 }
 
@@ -663,4 +755,107 @@ fn docs(ws: &Workspace, out: &mut Vec<Diagnostic>) {
 
 fn known(ws: &Workspace, id: &str) -> bool {
     ws.node(id).is_some() || ws.feature(id).is_some()
+}
+
+/// Files the work changed that the feature's map never mentions.
+///
+/// A map is a set of claims, and a set can be incomplete without being
+/// wrong. This is the rule that makes the difference visible: the changed
+/// files come from git, the anchors say which nodes live there, and any
+/// file with no node in the map is a part of the change the reader will
+/// never be shown.
+///
+/// It is a warning, not an error. A lockfile, a fixture, and a screenshot
+/// are real changes with no story, and a rule that refuses to pass on them
+/// is a rule people learn to skip.
+pub fn untold(ws: &Workspace, feature: &str, changed: &[String]) -> Vec<Diagnostic> {
+    let Some(feature) = ws.feature(feature) else {
+        return Vec::new();
+    };
+    let Some(map) = &feature.map else {
+        return Vec::new();
+    };
+    let in_map: HashSet<&str> = map.nodes.iter().map(|n| n.id.as_str()).collect();
+    let file = feature.dir.join("map.toml");
+
+    // Anchors are the only link to code, so they are the only honest way to
+    // turn a path into a node.
+    let mut by_path: std::collections::HashMap<String, Vec<&str>> = Default::default();
+    for node in &ws.nodes {
+        for anchor in &node.anchors {
+            // Anchors are stored relative to the repository, and git reports
+            // the same way, so the comparison is on the written path.
+            let ids = by_path
+                .entry(anchor.path.display().to_string())
+                .or_default();
+            if !ids.contains(&node.id.as_str()) {
+                ids.push(node.id.as_str());
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for path in changed {
+        if skip_path(ws, path) {
+            continue;
+        }
+        match by_path.get(path.as_str()) {
+            Some(ids) if ids.iter().any(|id| in_map.contains(id)) => {}
+            Some(ids) => out.push(Diagnostic::warning(
+                "feature.untold",
+                Some(file.clone()),
+                format!(
+                    "`{path}` changed, and its nodes ({}) are not in this map",
+                    ids.join(", ")
+                ),
+            )),
+            None => out.push(Diagnostic::warning(
+                "feature.untold",
+                Some(file.clone()),
+                format!("`{path}` changed and no node anchors it"),
+            )),
+        }
+    }
+    out
+}
+
+/// Files a feature map is not expected to cover.
+fn skip_path(ws: &Workspace, path: &str) -> bool {
+    const NOISE: [&str; 8] = [
+        ".sight/",
+        "node_modules/",
+        "dist/",
+        "target/",
+        "vendor/",
+        "package-lock.json",
+        "yarn.lock",
+        "Cargo.lock",
+    ];
+    NOISE
+        .iter()
+        .any(|n| path.starts_with(n) || path.ends_with(n))
+        || ws.ignore.iter().any(|glob| {
+            let stem = glob.trim_start_matches('*').trim_end_matches('*');
+            !stem.is_empty() && path.contains(stem)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::voice;
+
+    #[test]
+    fn a_condition_opens_with_a_conjunction() {
+        assert!(voice("When the flow belongs to a team you are in").is_none());
+        assert!(voice("If the recorder has no video").is_none());
+        assert!(voice("Once the transaction commits").is_none());
+    }
+
+    #[test]
+    fn a_fragment_is_not_a_condition() {
+        // Grammatical, and it matches what? The reader cannot check it.
+        assert!(voice("The team matches").is_some());
+        assert!(voice("When demo").is_some());
+        assert!(voice("").is_some());
+    }
 }

@@ -28,6 +28,152 @@ pub fn words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
+/// Forms of "be". A passive verb is one of these plus a past participle.
+const BE: [&str; 9] = [
+    "is", "are", "was", "were", "be", "been", "being", "am", "isn't",
+];
+
+/// Participles worth naming an actor for.
+///
+/// The list is short on purpose. "The flag is set" is a state a reader can
+/// use; "the mail is queued" hides the one fact that makes the sentence
+/// worth writing. Only verbs whose actor is a real part of the system are
+/// listed, and irregular participles are spelled out because a rule that
+/// only sees `-ed` misses half of English.
+const ACTIONS: [&str; 46] = [
+    "queued",
+    "sent",
+    "written",
+    "created",
+    "stored",
+    "called",
+    "loaded",
+    "read",
+    "built",
+    "generated",
+    "rendered",
+    "dropped",
+    "kept",
+    "found",
+    "shown",
+    "taken",
+    "given",
+    "made",
+    "held",
+    "drawn",
+    "left",
+    "told",
+    "done",
+    "known",
+    "thrown",
+    "brought",
+    "caught",
+    "chosen",
+    "spoken",
+    "broken",
+    "hidden",
+    "forgotten",
+    "won",
+    "lost",
+    "met",
+    "paid",
+    "sold",
+    "taught",
+    "thought",
+    "understood",
+    "begun",
+    "cut",
+    "let",
+    "hit",
+    "shut",
+    "split",
+];
+
+/// Passive voice, where the actor is the answer.
+///
+/// A reader of a story is asking who does what. "The mail is queued after the
+/// transaction commits" answers "when" and hides "who", so the sentence has
+/// to be read twice and the second reading is a guess. The fix is the same
+/// every time: put the actor in front. "The controller queues the mail after
+/// the transaction commits."
+///
+/// A participle followed by "by" is passive beyond argument and is an error.
+/// A participle without one is a warning, because "the flow is closed" is a
+/// state and "the flow is closed by the owner" is not.
+pub fn passive(file: &Path, text: &str, out: &mut Vec<Diagnostic>) {
+    // A heading is a label, not a sentence, and "What is left" is not a
+    // sentence anyone is meant to act on.
+    let body: String = strip_code(text)
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#') && !l.trim_start().starts_with('|'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for sentence in sentences(&body) {
+        let words = tokens(&sentence);
+        for i in 0..words.len().saturating_sub(1) {
+            if !BE.contains(&words[i].as_str()) {
+                continue;
+            }
+            // "is also queued" is still the same verb.
+            let mut j = i + 1;
+            while j < words.len() && words[j].ends_with("ly") {
+                j += 1;
+            }
+            let Some(verb) = words.get(j) else { continue };
+            if !ACTIONS.contains(&verb.as_str()) {
+                continue;
+            }
+            let by = words.get(j + 1).map(String::as_str) == Some("by");
+            let snippet: String = sentence.trim().chars().take(90).collect();
+            if by {
+                out.push(Diagnostic::error(
+                    "prose.passive",
+                    Some(file.to_path_buf()),
+                    format!("`{snippet}` names the actor last; put it in front of the verb"),
+                ));
+            } else {
+                out.push(Diagnostic::warning(
+                    "prose.passive",
+                    Some(file.to_path_buf()),
+                    format!("`{snippet}` hides who acts; name the actor"),
+                ));
+            }
+            break;
+        }
+    }
+}
+
+/// Sentences, split on the marks that end one. A code span is stripped
+/// first, so an identifier with a full stop inside it does not split.
+fn sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        if matches!(ch, '.' | '?' | '!' | '\n') {
+            let trimmed = current.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_string());
+            }
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+    }
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        out.push(trimmed.to_string());
+    }
+    out
+}
+
+fn tokens(sentence: &str) -> Vec<String> {
+    sentence
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_lowercase().replace('\'', ""))
+        .collect()
+}
+
 /// Everything that applies to any prose file, at whatever budget.
 pub fn prose(file: &Path, text: &str, budget: u32, out: &mut Vec<Diagnostic>) {
     let n = words(text);
@@ -49,6 +195,8 @@ pub fn prose(file: &Path, text: &str, budget: u32, out: &mut Vec<Diagnostic>) {
             ));
         }
     }
+
+    passive(file, text, out);
 
     for line in text.lines() {
         let trimmed = line.trim_start();

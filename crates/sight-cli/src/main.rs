@@ -41,7 +41,7 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from("."));
 
     let result = match args[0].as_str() {
-        "check" => check(&root),
+        "check" => check(&root, flags.closure),
         "levels" => levels(&root),
         "view" => view(&root, &flags),
         "nodes" => nodes(&root),
@@ -241,16 +241,35 @@ fn install(flags: &Flags) -> Result<()> {
     Ok(())
 }
 
-fn check(root: &Path) -> Result<()> {
+fn check(root: &Path, closure: bool) -> Result<()> {
     let ws = sight_core::open(root)?;
     let domains = ws.nodes.iter().filter(|n| n.depth == 1).count();
-    let errors = ws
-        .diagnostics
+
+    // What the session changed is a git question. A map that leaves half the
+    // change out is not wrong, it is incomplete, and incompleteness is the
+    // thing a reader cannot see for themselves.
+    //
+    // It is opt-in because it judges a diff, not a bundle: run against a
+    // working tree in the middle of a change it reports every file that was
+    // touched and not yet described, which is the normal state of a
+    // repository rather than a fault in it.
+    let mut diagnostics = ws.diagnostics.clone();
+    if let Some(session) = ws.active_session().filter(|_| closure) {
+        if let (Some(base), Some(feature)) = (session.base.clone(), session.feature.clone()) {
+            match sight_core::api::session_changed(&ws.repo, Some(&session.id)) {
+                Ok(changed) => {
+                    diagnostics.extend(sight_core::check::untold(&ws, &feature, &changed));
+                }
+                Err(e) => eprintln!("note: no closure check against {base}: {e}"),
+            }
+        }
+    }
+
+    let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)
         .count();
-    let warnings = ws
-        .diagnostics
+    let warnings = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Warning)
         .count();
@@ -263,7 +282,7 @@ fn check(root: &Path) -> Result<()> {
         errors,
         warnings
     );
-    for d in &ws.diagnostics {
+    for d in &diagnostics {
         let mark = match d.severity {
             Severity::Error => "E",
             Severity::Warning => "W",
@@ -400,6 +419,8 @@ struct Flags {
     port: Option<u16>,
     /// Report where the command is instead of writing a link.
     print: bool,
+    /// Compare the bundle against what the session changed.
+    closure: bool,
     /// The feature kind for `sight new`, e.g. `bug`.
     kind: Option<String>,
     /// Who is working, for `sight session start`.
@@ -442,6 +463,7 @@ impl Flags {
                 "--json" => f.json = true,
                 "--port" => f.port = value().and_then(|v| v.parse().ok()),
                 "--print" => f.print = true,
+                "--closure" => f.closure = true,
                 "--kind" => f.kind = value(),
                 "--actor" => f.actor = value(),
                 "--title" => f.title = value(),

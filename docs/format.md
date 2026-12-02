@@ -194,6 +194,27 @@ label = "validates on load"
 - `label` is a short edge caption, at most 80 characters. Longer explanation belongs in the edge story.
 - Default edge kinds: `owns`, `calls`, `reads`, `writes`, `emits`, `listens`, `depends_on`, `implements`, `renders`, `guards`. A workspace may extend the list.
 
+### Edge attributes
+
+An edge carries three optional facts besides its label and its story:
+
+```toml
+[[edges]]
+from = "api.flows"
+to = "notify.mail"
+kind = "emits"
+label = "the mail about a flow"
+when = "When the transaction committed"
+cardinality = "many"
+optional = true
+```
+
+- `when` is the condition under which the arrow applies. It is an attribute of the edge, never a node: a condition has no independent identity, and drawing it as a box would double the node count to say something a caption already says.
+- `when` must be a sentence a person would say, opening with `When`, `If`, `Unless`, `Once`, or `While`, and it must name something: at least three words. `edge.when_voice` refuses the rest. "The team matches" is not a condition, it is a fragment; "When the flow belongs to a team you are in" is.
+- `when` is a caption read on the arrow, so it fits in twelve words. The rest of the reasoning is the edge story's job.
+- `cardinality` is `one` or `many` and describes the target side of the arrow. `optional` says the arrow may be absent, and it requires `cardinality` because "maybe one" and "maybe many" are different claims.
+- A merged edge — several arrows collapsed into one line between two hulls — carries none of the attributes of the edges it replaced. There is no honest way to say which of nine conditions survived, so it says nothing and the reader drills in.
+
 ## Edge stories
 
 An edge is a claim — "this calls that" — and a claim with no reason behind it is the weakest thing on the map. An edge may name itself, and the name resolves to a Markdown file beside the map that declared it.
@@ -211,6 +232,7 @@ id = "index-reads-model"
 nodes/core/edges/index-reads-model.md
 ```
 
+- Every edge may carry a story, not only the conditional ones. An edge is the "between" place on a map, and the reason two things are joined is usually more interesting than either end. A condition without a story is a caption nobody explained.
 - `id` is a file stem, not a path: it resolves inside `edges/` next to the map that declared the edge. Nothing to get wrong.
 - A named edge with no file is an error (`edge.no_story`). A file with no edge is a warning (`edge.orphan`) — it reads as documentation about a connection that no longer exists.
 - Edge prose gets the same rules as node prose at a smaller budget (120 words): no headings, no bullets, the claim in the first sentence, every `[[link]]` resolving.

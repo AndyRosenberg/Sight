@@ -63,6 +63,13 @@ export interface SliceEdge {
   kind: string;
   count: number;
   state: string;
+  /** The condition on this path, empty when it is always taken. */
+  when: string;
+  /** `one` or `many`, when the edge stands for a single relation. */
+  cardinality: "one" | "many" | null;
+  optional: boolean;
+  /** Prose exists for this arrow, so it is worth opening. */
+  has_story: boolean;
 }
 
 export interface Slice {
@@ -103,6 +110,9 @@ export interface EdgeDetail {
   kind: string;
   label: string | null;
   story: string | null;
+  when: string | null;
+  cardinality: "one" | "many" | null;
+  optional: boolean;
   declared_in: string;
 }
 

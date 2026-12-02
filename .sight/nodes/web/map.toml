@@ -13,6 +13,7 @@ id = "web.flow"
 from = "web.app"
 to = "web.bridge"
 kind = "calls"
+id = "app-asks-bridge"
 label = "asks four questions"
 
 [[edges]]

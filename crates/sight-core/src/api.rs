@@ -92,6 +92,11 @@ pub struct EdgeDetail {
     pub kind: String,
     pub label: Option<String>,
     pub story: Option<String>,
+    /// The condition under which this path is taken, if it is one of several.
+    pub when: Option<String>,
+    /// `one` or `many`, and whether the far end may be absent.
+    pub cardinality: Option<String>,
+    pub optional: bool,
     /// The map that declared it, so the reader can go and edit the file.
     pub declared_in: String,
 }
@@ -168,6 +173,9 @@ pub fn edge(repo: &Path, from: &str, to: &str, kind: &str) -> Result<Option<Edge
                     kind: e.kind.clone(),
                     label: e.label.clone(),
                     story: e.story.clone(),
+                    when: e.when.clone(),
+                    cardinality: e.cardinality.clone(),
+                    optional: e.optional.unwrap_or(false),
                     declared_in: ws.root.join(dir).join("map.toml").display().to_string(),
                 }));
             }
@@ -272,6 +280,14 @@ pub fn session_changed(repo: &Path, id: Option<&str>) -> Result<Vec<String>> {
     let Some(base) = &session.base else {
         anyhow::bail!("session `{}` has no base commit", session.id);
     };
+    // A base is a commit, and a commit is hexadecimal. Anything else would be
+    // handed to git as an option, and a bundle is untrusted input.
+    if !base.chars().all(|c| c.is_ascii_hexdigit()) || base.len() < 7 {
+        anyhow::bail!(
+            "session `{}` has a base that is not a commit: {base}",
+            session.id
+        );
+    }
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(&ws.repo)

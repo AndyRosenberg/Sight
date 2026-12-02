@@ -4,6 +4,10 @@ name: release
 # has never seen this laptop. The app and the CLI are built from the same
 # commit, and the CLI is staged as a sidecar first so the app that ships can
 # run `sight check` on whatever folder it is pointed at.
+#
+# Three platforms, four targets. The names on the release page are the names
+# a person downloads, so they are spelled out here rather than left to the
+# bundler's defaults.
 
 on:
   push:
@@ -21,10 +25,16 @@ jobs:
         include:
           - os: macos-14
             target: aarch64-apple-darwin
+            bundles: app,dmg
           - os: macos-14
             target: x86_64-apple-darwin
+            bundles: app,dmg
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -55,36 +65,77 @@ jobs:
       # The sidecar is a real binary beside the app, so it is built for the
       # same target and named the way Tauri looks for it.
       - name: Build the CLI sidecar
+        shell: bash
         run: |
           cargo build --release -p sight-cli --target ${{ matrix.target }}
           mkdir -p src-tauri/binaries
           cp target/${{ matrix.target }}/release/sight \
              src-tauri/binaries/sight-${{ matrix.target }}
+          cp target/${{ matrix.target }}/release/sight.exe \
+             src-tauri/binaries/sight-${{ matrix.target }}.exe 2>/dev/null || true
 
+      # `CI` stops the macOS bundler from driving Finder to style the disk
+      # image window. A headless runner has no Finder to drive, and the
+      # AppleScript waits until it times out.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI: true
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Sight ${{ github.ref_name }}"
           releaseBody: |
             The app and the CLI, built from the same commit.
 
-            - **Sight.app** (or `.deb` / `.AppImage`) is the window: map, story, code.
-            - **sight** is the command line: `sight check`, `sight brief`, `sight serve`.
+            **macOS** — `Sight_<version>_aarch64.dmg` for Apple Silicon,
+            `Sight_<version>_x64.dmg` for Intel.
+            **Windows** — `Sight_<version>_x64-setup.exe`.
+            **Linux** — `Sight_<version>_amd64.AppImage` runs anywhere,
+            `sight_<version>_amd64.deb` installs into the system.
+
+            **`sight-<target>.tar.gz`** is the command line on its own:
+            `sight check`, `sight brief`, `sight serve`.
+
+            The app is not signed, so the first launch asks for permission.
+            On macOS, right-click → Open. On Windows, "More info" → "Run
+            anyway". On Linux, `chmod +x` the AppImage.
 
             The version follows the format, not the app. See `docs/release.md`.
           releaseDraft: true
           prerelease: false
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
       # The CLI on its own, because most of what Sight does is useful in a
       # terminal and an agent does not need a window to read a bundle.
       - name: Attach the standalone CLI
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd target/${{ matrix.target }}/release
+          if [ -f sight.exe ]; then
+            mv sight.exe sight
+          fi
           tar czf sight-${{ matrix.target }}.tar.gz sight
           gh release upload "${GITHUB_REF_NAME}" \
             "sight-${{ matrix.target }}.tar.gz" --clobber
+
+  # Checksums are the last job because they need every other artifact to
+  # exist. A download page that cannot be verified is a page of guesses.
+  sums:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${GITHUB_REF_NAME}" --dir artifacts
+          cd artifacts
+          # The release body is not an artifact, so only the files that a
+          # person can run are hashed.
+          find . -maxdepth 1 -type f \
+            \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' \
+               -o -name '*.deb' -o -name '*.tar.gz' \) \
+            -exec shasum -a 256 {} + | sed 's|\./||' | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "${GITHUB_REF_NAME}" SHA256SUMS.txt --clobber

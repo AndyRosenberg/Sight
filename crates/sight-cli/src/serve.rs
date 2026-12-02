@@ -33,6 +33,11 @@ pub fn run(root: PathBuf, port: u16) -> Result<()> {
     Ok(())
 }
 
+/// The largest body this server will read. A save is a file, and no source
+/// file is sixteen megabytes; anything larger is not a request, it is a way
+/// to make the process allocate until it dies.
+const MAX_BODY: usize = 16 * 1024 * 1024;
+
 fn handle(stream: TcpStream, root: &Path) -> Result<()> {
     let mut reader = BufReader::new(&stream);
     let mut request_line = String::new();
@@ -40,29 +45,73 @@ fn handle(stream: TcpStream, root: &Path) -> Result<()> {
     if request_line.is_empty() {
         return Ok(());
     }
-    // Headers are read for one reason: a save sends a body, and a body has
-    // a length. Everything else here is a GET with nothing after the line.
+    // Four headers matter: how long the body is, and the three that decide
+    // whether this request came from a page that has any business here.
     let mut length = 0usize;
+    let mut host = String::new();
+    let mut origin: Option<String> = None;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
             break;
         }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.trim().eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().unwrap_or(0);
-            }
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim().to_string();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "content-length" => length = value.parse().unwrap_or(0),
+            "host" => host = value,
+            "origin" => origin = Some(value),
+            _ => {}
         }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        std::io::Read::read_exact(&mut reader, &mut body)?;
     }
 
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("GET");
     let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+
+    // A browser sends `Origin` on every cross-site request and cannot lie
+    // about it. curl sends none. So: absent is fine, present must be this
+    // machine, and the check runs before the route does any work.
+    if let Some(origin) = &origin {
+        if !is_loopback_origin(origin) {
+            return refuse(stream, "403 Forbidden", "this origin is not this machine");
+        }
+    }
+    // DNS rebinding is the other way in: a name that resolves to 127.0.0.1
+    // arrives with the attacker's name in `Host`. The server only answers to
+    // names that could only have been typed by someone on this machine.
+    if !is_loopback_host(&host) {
+        return refuse(stream, "403 Forbidden", "this host is not this machine");
+    }
+
+    // A browser asks before it sends a JSON body. Answering the question is
+    // the whole of preflight support, and without it a save from a page
+    // never leaves the tab.
+    if method == "OPTIONS" {
+        let allow = origin.as_deref().unwrap_or("*");
+        let mut out = stream;
+        write!(
+            out,
+            "HTTP/1.1 204 No Content\r\naccess-control-allow-origin: {allow}\r\naccess-control-allow-methods: GET, POST, OPTIONS\r\naccess-control-allow-headers: content-type\r\naccess-control-max-age: 600\r\ncache-control: no-store\r\nconnection: close\r\n\r\n"
+        )?;
+        out.flush()?;
+        return Ok(());
+    }
+
+    if length > MAX_BODY {
+        return refuse(
+            stream,
+            "413 Payload Too Large",
+            "the body is larger than a file",
+        );
+    }
+    let mut body = vec![0u8; length];
+    if length > 0 {
+        std::io::Read::read_exact(&mut reader, &mut body)?;
+    }
 
     let (status, body) = match route(method, path, query, &body, root) {
         Ok(body) => ("200 OK", body),
@@ -72,15 +121,44 @@ fn handle(stream: TcpStream, root: &Path) -> Result<()> {
         ),
     };
 
+    let allow = origin.as_deref().unwrap_or("*");
     let mut out = stream;
     write!(
         out,
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\naccess-control-allow-origin: *\r\ncache-control: no-store\r\nconnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\naccess-control-allow-origin: {allow}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n",
         body.len()
     )?;
     out.write_all(body.as_bytes())?;
     out.flush()?;
     Ok(())
+}
+
+/// A refusal is a normal response, not an error to log.
+fn refuse(mut stream: TcpStream, status: &str, reason: &str) -> Result<()> {
+    let body = serde_json::json!({ "error": reason }).to_string();
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    stream.flush()?;
+    Ok(())
+}
+
+/// `127.0.0.1`, `localhost`, or `[::1]`, with or without the port.
+fn is_loopback_host(host: &str) -> bool {
+    let name = host.rsplit_once(':').map(|(name, _)| name).unwrap_or(host);
+    matches!(name, "127.0.0.1" | "localhost" | "[::1]" | "::1")
+}
+
+/// The same rule for an origin, which carries a scheme.
+fn is_loopback_origin(origin: &str) -> bool {
+    // `null` is what a sandboxed iframe sends. It is not this machine.
+    let Some((_, rest)) = origin.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or(rest);
+    is_loopback_host(authority)
 }
 
 fn route(method: &str, path: &str, query: &str, body: &[u8], root: &Path) -> Result<String> {

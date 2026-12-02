@@ -53,6 +53,26 @@ pub struct EdgeRec {
     pub src: u32,
     pub dst: u32,
     pub kind: u8,
+    /// Interned condition, empty when the edge is unconditional.
+    pub when: u32,
+    /// 0 for none, 1 for `one`, 2 for `many`. A byte rather than an enum
+    /// because it rides on every edge and is only ever read to draw.
+    pub cardinality: u8,
+    pub optional: bool,
+    /// Whether prose exists for this arrow. A reader has to know an edge is
+    /// openable before clicking it, and asking the filesystem per edge would
+    /// make drawing a map cost a stat per line.
+    pub has_story: bool,
+}
+
+impl EdgeRec {
+    pub fn cardinality(&self) -> Option<crate::model::Cardinality> {
+        match self.cardinality {
+            1 => Some(crate::model::Cardinality::One),
+            2 => Some(crate::model::Cardinality::Many),
+            _ => None,
+        }
+    }
 }
 
 /// A node's numbers. Everything a view needs to place it, and nothing else.
@@ -174,7 +194,24 @@ impl Index {
                 .iter()
                 .position(|k| k == &e.kind)
                 .unwrap_or(0) as u8;
-            idx.edges.push(EdgeRec { src, dst, kind });
+            let when = match e.when.as_deref() {
+                Some(cond) if !cond.is_empty() => idx.arena.intern(cond),
+                _ => idx.arena.intern(""),
+            };
+            let cardinality = match e.cardinality.as_deref() {
+                Some("one") => 1,
+                Some("many") => 2,
+                _ => 0,
+            };
+            idx.edges.push(EdgeRec {
+                src,
+                dst,
+                kind,
+                when,
+                cardinality,
+                optional: e.optional.unwrap_or(false),
+                has_story: e.story.is_some(),
+            });
         };
 
         for node in &ws.nodes {
@@ -213,6 +250,11 @@ impl Index {
 
     pub fn kind(&self, i: u32) -> NodeKind {
         NodeKind::ALL[self.nodes[i as usize].kind as usize]
+    }
+
+    /// The condition on an edge, empty when there is none.
+    pub fn edge_when(&self, e: &EdgeRec) -> &str {
+        self.arena.get(e.when)
     }
 
     pub fn edge_kind_name(&self, code: u8) -> &str {

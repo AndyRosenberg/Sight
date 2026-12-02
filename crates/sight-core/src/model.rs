@@ -345,6 +345,40 @@ pub struct Edge {
     pub id: Option<String>,
     /// The story itself, when the file was there.
     pub story: Option<String>,
+    /// The condition under which this connection is taken. Two edges leaving
+    /// one node that carry a `when` are alternatives, which is how a picture
+    /// of a program shows a decision instead of a bundle of arrows.
+    pub when: Option<String>,
+    /// How many of the target this relation refers to: `one` or `many`.
+    /// A relationship diagram is only one when its ends say which.
+    pub cardinality: Option<String>,
+    /// Whether the target may be absent, drawn as `0..1` rather than `1`.
+    pub optional: Option<bool>,
+}
+
+/// The two ends a relation can have. Kept as a token rather than a number
+/// because it is drawn, and the drawing is the only thing that reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cardinality {
+    One,
+    Many,
+}
+
+impl Cardinality {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "one" => Cardinality::One,
+            "many" => Cardinality::Many,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Cardinality::One => "one",
+            Cardinality::Many => "many",
+        }
+    }
 }
 
 /// Positions are presentation only. Deleting a layout changes the picture

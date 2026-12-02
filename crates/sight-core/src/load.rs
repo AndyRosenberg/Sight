@@ -53,7 +53,10 @@ pub fn load(root: impl AsRef<Path>) -> Result<Loaded> {
             .and_then(|v| v.as_str())
             .unwrap_or("Sight")
             .to_string(),
-        schema: ws_toml.get("schema").and_then(|v| v.as_integer()).unwrap_or(1) as u32,
+        schema: ws_toml
+            .get("schema")
+            .and_then(|v| v.as_integer())
+            .unwrap_or(1) as u32,
         budgets: Budgets::default(),
         ..Default::default()
     };
@@ -129,10 +132,7 @@ fn load_nodes(bundle: &Path, failures: &mut Vec<ParseFailure>) -> Vec<Node> {
     }
 
     // Domain and feature maps attach to the folder that holds them.
-    for entry in walkdir::WalkDir::new(&nodes_dir)
-        .min_depth(1)
-        .max_depth(6)
-    {
+    for entry in walkdir::WalkDir::new(&nodes_dir).min_depth(1).max_depth(6) {
         let Ok(entry) = entry else { continue };
         if entry.file_name() != "map.toml" || !entry.file_type().is_file() {
             continue;
@@ -232,7 +232,9 @@ fn parse_node(file: &Path) -> Result<Node> {
     // `facts` keeps everything that is not a shared field, so the check can
     // ask for kind-specific requirements without the model knowing them.
     let mut facts = parsed.facts;
-    for shared in ["schema", "id", "kind", "title", "summary", "tags", "anchors"] {
+    for shared in [
+        "schema", "id", "kind", "title", "summary", "tags", "anchors",
+    ] {
         facts.remove(shared);
     }
 
@@ -416,6 +418,12 @@ fn parse_map(file: &Path) -> Result<MapGraph> {
         label: Option<String>,
         #[serde(default)]
         id: Option<String>,
+        #[serde(default)]
+        when: Option<String>,
+        #[serde(default)]
+        cardinality: Option<String>,
+        #[serde(default)]
+        optional: Option<bool>,
     }
 
     let text = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
@@ -447,11 +455,11 @@ fn parse_map(file: &Path) -> Result<MapGraph> {
                     .and_then(State::parse)
                     .unwrap_or(State::Unchanged),
                 label: e.label,
-                story: e
-                    .id
-                    .as_deref()
-                    .and_then(|id| read_edge_story(file, id)),
+                story: e.id.as_deref().and_then(|id| read_edge_story(file, id)),
                 id: e.id,
+                when: e.when,
+                cardinality: e.cardinality,
+                optional: e.optional,
             })
             .collect(),
     })
@@ -495,11 +503,7 @@ fn load_sessions(bundle: &Path, failures: &mut Vec<ParseFailure>) -> Vec<Session
 fn parse_session(file: &Path, dir: &Path) -> Result<Session> {
     let toml = read_toml(file)?;
     let get = |k: &str| toml.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    let id = get("id").or_else(|| {
-        dir.file_name()
-            .and_then(|n| n.to_str())
-            .map(str::to_string)
-    });
+    let id = get("id").or_else(|| dir.file_name().and_then(|n| n.to_str()).map(str::to_string));
     let Some(id) = id else {
         anyhow::bail!("session has no id and its folder has no name");
     };
