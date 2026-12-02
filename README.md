@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/logo.png" width="96" alt="Sight: an eye drawn in ink and rust on a warm paper tile" />
+</p>
+
 # Sight
 
 See the shape of the code before you read it.
