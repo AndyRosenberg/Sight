@@ -1,8 +1,7 @@
 name: sums-probe
 
-# Temporary: runs the checksum step against the existing v0.1.0 draft so a
-# failure can be read in seconds instead of after a full four-target rebuild.
-# Delete this file once SHA256SUMS.txt lands.
+# Temporary: finds the shape of request that attaches a file to a draft
+# release, so the checksum job can stop guessing. Delete once it works.
 
 on:
   push:
@@ -13,54 +12,43 @@ permissions:
   contents: write
 
 jobs:
-  sums:
+  probe:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: v0.1.0
     steps:
-      - name: Hash the downloads
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v0.1.0
+      - name: What works
         run: |
-          set -euo pipefail
-
-          # A failed step is the only thing this workflow ever tells anyone,
-          # and the log needs a token to read. So a failure explains itself in
-          # an annotation instead. fd 3 keeps that sentence out of `$(...)`.
+          set -uo pipefail
           exec 3>&1
-          fail() { echo "::error::$*" >&3; exit 1; }
-          ghq() { gh "$@" 2>/tmp/gh.err || fail "gh $*: $(tr '\n' ' ' </tmp/gh.err | tail -c 300)"; }
-
+          say() { echo "::notice::$*" >&3; }
           api="repos/${GITHUB_REPOSITORY}/releases"
 
-          # `gh release download` looks the release up by tag and a draft does
-          # not answer to that name, so the id comes from the list instead.
-          id="$(ghq api "$api" --jq "first(.[] | select(.tag_name == \"${TAG}\") | .id) // empty")"
-          [ -n "$id" ] || fail "no release carries the tag ${TAG}"
+          id="$(gh api "$api" --jq "first(.[] | select(.tag_name == \"${TAG}\") | .id) // empty")"
+          say "release id: ${id:-none}"
+          say "releases for tag: $(gh api "$api" --jq "[.[] | select(.tag_name == \"${TAG}\")] | length")"
+          say "release: $(gh api "$api/$id" --jq '"tag=\(.tag_name) draft=\(.draft) id=\(.id)"' 2>&1)"
 
-          mkdir -p artifacts
-          cd artifacts
+          say "assets: $(gh api "$api/$id/assets" --jq '[.[].name] | join(", ")' 2>&1)"
 
-          # Only the files a person can run are hashed. The body is not an
-          # artifact, and neither is the checksum file this step writes.
-          ghq api "$api/$id/assets" --jq '.[] | "\(.id) \(.name)"' \
-            | while read -r asset name; do
-                case "$name" in
-                  *.dmg|*.exe|*.AppImage|*.deb|*.tar.gz)
-                    echo "getting $name"
-                    ghq api "$api/assets/$asset" \
-                      -H "Accept: application/octet-stream" > "$name"
-                    ;;
-                esac
-              done
+          echo "checksum probe" > /tmp/small.txt
 
-          find . -maxdepth 1 -type f \
-            \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' \
-               -o -name '*.deb' -o -name '*.tar.gz' \) \
-            -exec shasum -a 256 {} + | sed 's|\./||' | sort -k2 > /tmp/SHA256SUMS.txt
-          cat /tmp/SHA256SUMS.txt
-          count="$(wc -l < /tmp/SHA256SUMS.txt)"
-          [ "$count" -ge 1 ] || fail "the release has no assets to hash"
+          a="$(gh api -X POST "$api/$id/assets?name=A.txt" \
+                 -H "Content-Type: text/plain" --input /tmp/small.txt 2>&1)"
+          say "A query-param + input: ${a:0:300}"
 
-          ghq api -X POST "$api/$id/assets?name=SHA256SUMS.txt" \
-            -H "Content-Type: text/plain" --input /tmp/SHA256SUMS.txt > /dev/null
-          echo "attached SHA256SUMS.txt"
+          b="$(gh api -X POST "$api/$id/assets" -f name=B.txt 2>&1)"
+          say "B form field: ${b:0:300}"
+
+          c="$(gh release upload "$TAG" /tmp/small.txt --clobber 2>&1)"
+          say "C gh release upload: ${c:0:300}"
+
+          d="$(curl -sS -o /tmp/d.out -w '%{http_code}' -X POST \
+                 -H "Authorization: Bearer ${GH_TOKEN}" \
+                 -H "Content-Type: text/plain" \
+                 --data-binary @/tmp/small.txt \
+                 "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/$id/assets?name=D.txt" 2>&1)"
+          say "D uploads.github.com: ${d} $(head -c 200 /tmp/d.out)"
+
+          say "assets now: $(gh api "$api/$id/assets" --jq '[.[].name] | join(", ")' 2>&1)"
