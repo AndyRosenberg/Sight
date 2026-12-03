@@ -1,7 +1,9 @@
 name: sums-probe
 
-# Temporary: finds the shape of request that attaches a file to a draft
-# release, so the checksum job can stop guessing. Delete once it works.
+# Temporary: the sums job has no checkout, and `gh release ...` resolves the
+# repository from git, so it failed with "fatal: not a git repository" rather
+# than anything to do with drafts. This checks that with a checkout the plain
+# commands work, and cleans up the probe assets. Delete once it works.
 
 on:
   push:
@@ -18,7 +20,9 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: v0.1.0
     steps:
-      - name: What works
+      - uses: actions/checkout@v5
+
+      - name: What works, with a checkout
         run: |
           set +e
           set -uo pipefail
@@ -28,28 +32,17 @@ jobs:
 
           id="$(gh api "$api" --jq "first(.[] | select(.tag_name == \"${TAG}\") | .id) // empty")"
           say "release id: ${id:-none}"
-          say "releases for tag: $(gh api "$api" --jq "[.[] | select(.tag_name == \"${TAG}\")] | length")"
-          say "release: $(gh api "$api/$id" --jq '"tag=\(.tag_name) draft=\(.draft) id=\(.id)"' 2>&1)"
 
-          say "assets: $(gh api "$api/$id/assets" --jq '[.[].name] | join(", ")' 2>&1)"
+          say "download: $(gh release download "$TAG" --dir dl 2>&1 | tail -3 | tr '\n' ' ')"
+          say "downloaded: $(ls dl 2>/dev/null | tr '\n' ' ')"
 
           echo "checksum probe" > /tmp/small.txt
+          say "upload: $(gh release upload "$TAG" /tmp/small.txt --clobber 2>&1 | tail -3 | tr '\n' ' ')"
 
-          a="$(gh api -X POST "$api/$id/assets?name=A.txt" \
-                 -H "Content-Type: text/plain" --input /tmp/small.txt 2>&1 || true)"
-          say "A query-param + input: ${a:0:300}"
-
-          b="$(gh api -X POST "$api/$id/assets" -f name=B.txt 2>&1 || true)"
-          say "B form field: ${b:0:300}"
-
-          c="$(gh release upload "$TAG" /tmp/small.txt --clobber 2>&1 || true)"
-          say "C gh release upload: ${c:0:300}"
-
-          d="$(curl -sS -o /tmp/d.out -w '%{http_code}' -X POST \
-                 -H "Authorization: Bearer ${GH_TOKEN}" \
-                 -H "Content-Type: text/plain" \
-                 --data-binary @/tmp/small.txt \
-                 "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/$id/assets?name=D.txt" 2>&1 || true)"
-          say "D uploads.github.com: ${d} $(head -c 200 /tmp/d.out)"
+          # Clean up whatever the probes left behind.
+          gh api "$api/$id/assets" --jq '.[] | select(.name | test("^(A|B|D|small)\\.txt$")) | .id' |
+            while read -r asset; do
+              gh api -X DELETE "$api/assets/$asset" >&3 2>&1 && say "deleted asset $asset"
+            done
 
           say "assets now: $(gh api "$api/$id/assets" --jq '[.[].name] | join(", ")' 2>&1)"
