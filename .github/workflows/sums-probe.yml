@@ -20,6 +20,7 @@ jobs:
     steps:
       - name: What works
         run: |
+          set +e
           set -uo pipefail
           exec 3>&1
           say() { echo "::notice::$*" >&3; }
@@ -35,20 +36,20 @@ jobs:
           echo "checksum probe" > /tmp/small.txt
 
           a="$(gh api -X POST "$api/$id/assets?name=A.txt" \
-                 -H "Content-Type: text/plain" --input /tmp/small.txt 2>&1)"
+                 -H "Content-Type: text/plain" --input /tmp/small.txt 2>&1 || true)"
           say "A query-param + input: ${a:0:300}"
 
-          b="$(gh api -X POST "$api/$id/assets" -f name=B.txt 2>&1)"
+          b="$(gh api -X POST "$api/$id/assets" -f name=B.txt 2>&1 || true)"
           say "B form field: ${b:0:300}"
 
-          c="$(gh release upload "$TAG" /tmp/small.txt --clobber 2>&1)"
+          c="$(gh release upload "$TAG" /tmp/small.txt --clobber 2>&1 || true)"
           say "C gh release upload: ${c:0:300}"
 
           d="$(curl -sS -o /tmp/d.out -w '%{http_code}' -X POST \
                  -H "Authorization: Bearer ${GH_TOKEN}" \
                  -H "Content-Type: text/plain" \
                  --data-binary @/tmp/small.txt \
-                 "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/$id/assets?name=D.txt" 2>&1)"
+                 "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/$id/assets?name=D.txt" 2>&1 || true)"
           say "D uploads.github.com: ${d} $(head -c 200 /tmp/d.out)"
 
           say "assets now: $(gh api "$api/$id/assets" --jq '[.[].name] | join(", ")' 2>&1)"
