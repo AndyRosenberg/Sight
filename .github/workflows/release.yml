@@ -125,29 +125,32 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+
+          # A failed step is the only thing this workflow ever tells anyone,
+          # and the log needs a token to read. So a failure explains itself in
+          # an annotation instead. fd 3 keeps that sentence out of `$(...)`.
+          exec 3>&1
+          fail() { echo "::error::$*" >&3; exit 1; }
+          ghq() { gh "$@" 2>/tmp/gh.err || fail "gh $*: $(tr '\n' ' ' </tmp/gh.err | tail -c 300)"; }
+
           api="repos/${GITHUB_REPOSITORY}/releases"
 
           # `gh release download` looks the release up by tag and a draft does
           # not answer to that name, so the id comes from the list instead.
-          id="$(gh api "$api" \
-                 --jq ".[] | select(.tag_name == \"${GITHUB_REF_NAME}\") | .id" \
-                 | head -1)"
-          if [ -z "$id" ]; then
-            echo "no release carries the tag ${GITHUB_REF_NAME}"
-            exit 1
-          fi
-          echo "release $id"
+          id="$(ghq api "$api" --jq "first(.[] | select(.tag_name == \"${GITHUB_REF_NAME}\") | .id) // empty")"
+          [ -n "$id" ] || fail "no release carries the tag ${GITHUB_REF_NAME}"
 
           mkdir -p artifacts
           cd artifacts
+
           # Only the files a person can run are hashed. The body is not an
           # artifact, and neither is the checksum file this step writes.
-          gh api "$api/$id/assets" --jq '.[] | "\(.id) \(.name)"' \
+          ghq api "$api/$id/assets" --jq '.[] | "\(.id) \(.name)"' \
             | while read -r asset name; do
                 case "$name" in
                   *.dmg|*.exe|*.AppImage|*.deb|*.tar.gz)
                     echo "getting $name"
-                    gh api "$api/assets/$asset" \
+                    ghq api "$api/assets/$asset" \
                       -H "Accept: application/octet-stream" > "$name"
                     ;;
                 esac
@@ -159,11 +162,8 @@ jobs:
             -exec shasum -a 256 {} + | sed 's|\./||' | sort -k2 > /tmp/SHA256SUMS.txt
           cat /tmp/SHA256SUMS.txt
           count="$(wc -l < /tmp/SHA256SUMS.txt)"
-          if [ "$count" -lt 1 ]; then
-            echo "nothing to hash — the release has no assets"
-            exit 1
-          fi
+          [ "$count" -ge 1 ] || fail "the release has no assets to hash"
 
-          gh api -X POST "$api/$id/assets?name=SHA256SUMS.txt" \
+          ghq api -X POST "$api/$id/assets?name=SHA256SUMS.txt" \
             -H "Content-Type: text/plain" --input /tmp/SHA256SUMS.txt > /dev/null
           echo "attached SHA256SUMS.txt"
