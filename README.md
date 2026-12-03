@@ -24,6 +24,12 @@ Click an anchor and the code opens at the symbol, not at line one. `⌘S` saves.
 
 ![The code pane, open at an anchor](docs/images/code.png)
 
+## Download it
+
+Builds for macOS, Windows, and Linux are on the [releases page](https://github.com/AndyRosenberg/Sight/releases). The app carries the command line inside it, so one install gives you both: open the app once and press **Add it** in the empty window, and `sight` works in a terminal.
+
+The macOS build is signed on the machine that built it rather than by Apple, because there is no developer account behind this project. The first time you open it, Gatekeeper says it cannot check the app for malicious software and offers **Open Anyway** in System Settings → Privacy & Security. That prompt is the honest one. A signature is present, which is why the app is not called damaged.
+
 ## Run it
 
 Requires [mise](https://mise.jdx.dev), Node 24, and a Rust toolchain.

@@ -15,9 +15,16 @@
   let busy = $state(false);
   let failure = $state<string | null>(null);
 
+  // Asked on mount and again whenever the window comes back to the front,
+  // because the other way to do this is a terminal, and a pane that kept
+  // saying "not on your path" after you had just installed it would be
+  // telling you about a world that no longer exists.
   $effect(() => {
     if (!api.inTauri) return;
-    api.cliStatus().then((s) => (status = s)).catch(() => {});
+    const ask = () => api.cliStatus().then((s) => (status = s)).catch(() => {});
+    ask();
+    window.addEventListener("focus", ask);
+    return () => window.removeEventListener("focus", ask);
   });
 
   async function install() {
@@ -32,7 +39,10 @@
     }
   }
 
-  const ready = $derived(!!status?.found);
+  // The app runs with the desktop's PATH, not the shell's, so "is it on the
+  // path" is a question it cannot answer. What it can answer is whether the
+  // link it wrote is there — which is the thing the button just did.
+  const ready = $derived(!!(status?.linked || status?.found));
 </script>
 
 {#if api.inTauri}
@@ -54,11 +64,11 @@
     </div>
 
     {#if status}
-      <p class="where">{status.found ?? status.target}</p>
+      <p class="where">{status.target}</p>
       {#if !status.target_on_path}
         <p class="hint">
-          Your shell does not search that folder. Add this line to your profile and open a new
-          terminal:
+          If your terminal does not find <code>sight</code>, add this line to your profile and
+          open a new terminal:
         </p>
         <pre>{status.path_line}</pre>
       {/if}

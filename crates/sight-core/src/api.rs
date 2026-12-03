@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::index::Index;
-use crate::model::{Severity, Workspace};
+use crate::model::{Budgets, Severity, Workspace};
 use crate::slice::{self, Request, Slice};
 
 #[derive(Debug, Serialize)]
@@ -594,8 +594,18 @@ pub fn init(repo: &Path) -> Result<PathBuf> {
         .unwrap_or_else(|| "Sight".into());
     std::fs::write(
         bundle.join("workspace.toml"),
+        // The sections here are the ones `load` reads. A file that teaches
+        // the wrong shape is worse than no file: it looks like it works, and
+        // every edit a person makes to it is silently dropped.
         format!(
-            "schema = 1\nname = \"{name}\"\nroots = [\".\"]\n\n[budgets]\nnode = 250\nbeat = 300\nfeature = 600\ncoverage = 0.90\n"
+            "schema = 1\nname = \"{name}\"\n\n\
+             [code]\nroots = [\".\"]\n\n\
+             [narrative]\nmax_words_node = {node}\nmax_words_beat = {beat}\nmax_words_feature = {feature}\n\n\
+             [coverage]\nmin = {coverage:.2}\n",
+            node = Budgets::NODE_WORDS,
+            beat = Budgets::BEAT_WORDS,
+            feature = Budgets::FEATURE_WORDS,
+            coverage = Budgets::COVERAGE,
         ),
     )?;
     std::fs::write(

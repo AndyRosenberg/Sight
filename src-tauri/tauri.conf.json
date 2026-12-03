@@ -29,13 +29,22 @@
     }
   },
   "bundle": {
-    "externalBin": ["binaries/sight"],
+    "externalBin": [
+      "binaries/sight"
+    ],
     "active": true,
     "targets": "all",
     "category": "DeveloperTool",
     "shortDescription": "Read a codebase as a map, a story, then the code.",
     "longDescription": "Sight turns a repository into three layers that stay in step: a map of how data moves, the story of why it moves that way, and the code itself. The bundle lives in .sight/ as plain files, so an agent can write it and any editor can read it.",
-    "copyright": "© 2026",
-    "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]
+    "copyright": "\u00a9 2026",
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico",
+      "icons/icon.icns"
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }

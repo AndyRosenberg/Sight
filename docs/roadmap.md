@@ -20,6 +20,20 @@ Measured against the phases below, not against ambition.
 | 7 — Authoring and compose | not started | `sight brief` on stdout | In-app editing with live lint, the compose runner |
 | 8 — Hardening and release | **partly** | Empty and broken bundle states, onboarding, the CLI inside the app bundle | Signing, notarization, CI, scale tests, a second reader |
 
+## Commands the documents name
+
+The binary has thirteen verbs. The design documents name a few more, and a reader who types one deserves to know before they try. This table is the whole list; a verb that is not here is not a plan.
+
+| Verb | State |
+|---|---|
+| `check`, `levels`, `view`, `nodes`, `show`, `brief`, `new`, `session`, `spec`, `init`, `install`, `serve`, `app` | built |
+| `emit` | phase 4 — the live socket |
+| `resolve`, `symbols` | phase 6 — the language layer |
+| `index` | phase 1 — a snapshot for tooling |
+| `select` | phase 3 — selectors bound the brief |
+| `migrate` | after 1.0 — the format has not moved yet |
+| `watch` | removed by [ADR 0007](decisions/0007-event-transport.md); the name survives only in that decision's history |
+
 The vertical slice is real: `sight check` passes on this repository, the app draws all 48 nodes of it, and every box you can click has a story and an anchor. What is not real yet is editing, live mode, and the language layer — the three things that make it an editor rather than a reader.
 
 ## Phase 0 — Spec and skeleton

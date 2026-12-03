@@ -133,7 +133,7 @@ sight select --scope domain:checkout --radius 2 --kinds flag --json
 
 `--select` takes a view file. Flags are a convenience that compile to the same object; the object is normative. A selector that would return the whole model exits 2 with a message naming the facet to add.
 
-`sight select` is what the brief uses to bound its own context. "Your scope is these twelve nodes" is a selector, so it is reproducible by the agent and checkable by the check.
+`sight select` is what the brief will use to bound its own context, once selectors land. "Your scope is these twelve nodes" is a selector, so it is reproducible by the agent and checkable by the check.
 
 ## Incremental updates
 

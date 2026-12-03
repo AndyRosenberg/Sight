@@ -2,7 +2,7 @@ schema = 1
 id = "cli.main"
 kind = "module"
 title = "Command line"
-summary = "One binary, six verbs."
+summary = "One binary, thirteen verbs."
 tags = ["cli"]
 
 [[anchors]]

@@ -226,10 +226,15 @@ export const currentBundle = () => call<string | null>("current_bundle");
 
 /** Where the command line is, and where it would go. */
 export interface CliStatus {
+  /** Where `sight` resolves in this process's PATH, which is not the shell's. */
   found: string | null;
+  /** Whether the link exists at `target` — the thing the button just wrote. */
+  linked: boolean;
   target: string;
   target_on_path: boolean;
   path_line: string;
+  /** The window binary beside the command, when the bundle shipped one. */
+  window: string | null;
 }
 
 export const cliStatus = () => call<CliStatus>("cli_status");

@@ -132,7 +132,7 @@ Anchors make the model portable. A VS Code extension, a Zed extension, and a Neo
 
 ## Resolver
 
-The resolver is a capability, not a library requirement. A tool can shell out to `sight resolve` or link `sight-core`.
+The resolver is a capability, not a library requirement. A tool can link `sight-core` today, and shell out to `sight resolve` once the language layer lands.
 
 ```bash
 sight resolve "src/models/user.rb#method:User.save" --json

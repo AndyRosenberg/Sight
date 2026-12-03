@@ -21,7 +21,7 @@ pub fn workspace(root: State<Root>) -> Result<api::WorkspaceInfo, String> {
 /// Whether the command line is reachable, and where it would go.
 #[tauri::command]
 pub fn cli_status() -> sight_core::install::Status {
-    sight_core::install::status()
+    sight_core::install::status(&sight_core::install::default_dir())
 }
 
 /// The app ships the command line beside itself, so installing it is a

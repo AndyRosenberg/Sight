@@ -16,14 +16,21 @@ use anyhow::{Context, Result};
 
 #[derive(Debug, serde::Serialize)]
 pub struct Status {
-    /// Where `sight` resolves on this machine, if it does.
+    /// Where `sight` resolves on this machine, if it does. This is a search
+    /// of the PATH the process was started with, and the app is started by
+    /// the desktop, which hands it a shorter PATH than a login shell has.
     pub found: Option<String>,
+    /// Whether the link exists at `target`. This is the question the app can
+    /// answer about itself, so it is the one the button reports on.
+    pub linked: bool,
     /// Where a new install would land.
     pub target: String,
     /// Whether that folder is already searched.
     pub target_on_path: bool,
     /// The line to add to a shell profile when the folder is not searched.
     pub path_line: String,
+    /// The window binary beside the command, if it is linked too.
+    pub window: Option<String>,
 }
 
 /// Where a command line tool belongs on this platform.
@@ -54,6 +61,16 @@ fn exe_name() -> &'static str {
     }
 }
 
+/// The window is a second binary, and `sight app` finds it beside the
+/// command, so the link and the window belong on the path together.
+fn window_name() -> &'static str {
+    if cfg!(windows) {
+        "sight-app.exe"
+    } else {
+        "sight-app"
+    }
+}
+
 fn path_dirs() -> Vec<PathBuf> {
     std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -67,14 +84,21 @@ fn search() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-pub fn status() -> Status {
-    let target = default_dir();
-    let on_path = path_dirs().iter().any(|d| same(d, &target));
+/// What the path looks like for a given install folder. It takes the folder
+/// rather than assuming the default, because `sight install /somewhere` must
+/// report on `/somewhere` and used to describe `~/.local/bin` instead.
+pub fn status(dir: &Path) -> Status {
+    let target = dir;
+    let on_path = path_dirs().iter().any(|d| same(d, target));
     Status {
         found: search().map(|p| p.display().to_string()),
+        linked: target.join(exe_name()).is_file(),
         target: target.join(exe_name()).display().to_string(),
         target_on_path: on_path,
         path_line: format!("export PATH=\"{}:$PATH\"", target.display()),
+        window: Some(target.join(window_name()))
+            .filter(|p| p.is_file())
+            .map(|p| p.display().to_string()),
     }
 }
 
@@ -87,22 +111,35 @@ pub fn install(source: &Path, dir: &Path) -> Result<Status> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     let link = dir.join(exe_name());
 
+    link_to(source, &link)?;
+
+    // The app bundle keeps both binaries in one folder, so installing from
+    // inside it can put both on the path. A lone CLI has no window to link,
+    // and that is not a failure.
+    let window = source.parent().map(|dir| dir.join(window_name()));
+    if let Some(window) = window.filter(|p| p.is_file()) {
+        link_to(&window, &dir.join(window_name()))?;
+    }
+
+    Ok(status(dir))
+}
+
+fn link_to(source: &Path, link: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         if link.symlink_metadata().is_ok() {
-            std::fs::remove_file(&link)
+            std::fs::remove_file(link)
                 .with_context(|| format!("cannot replace {}", link.display()))?;
         }
-        std::os::unix::fs::symlink(source, &link)
+        std::os::unix::fs::symlink(source, link)
             .with_context(|| format!("cannot link {} to {}", link.display(), source.display()))?;
     }
     #[cfg(not(unix))]
     {
-        std::fs::copy(source, &link)
+        std::fs::copy(source, link)
             .with_context(|| format!("cannot copy to {}", link.display()))?;
     }
-
-    Ok(status())
+    Ok(())
 }
 
 fn same(a: &Path, b: &Path) -> bool {

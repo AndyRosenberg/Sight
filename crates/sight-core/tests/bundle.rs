@@ -435,3 +435,33 @@ fn a_bundle_with_no_nodes_still_answers_every_question() {
     // And a node nobody has written is an error rather than a panic.
     assert!(api::node(f.repo(), "nothing.here").is_err());
 }
+
+/// A bundle `init` writes is a bundle the loader understands. The two halves
+/// live in different files and used to disagree: `init` wrote a `[budgets]`
+/// section and a top-level `roots`, and the loader read neither.
+#[test]
+fn a_fresh_bundle_keeps_its_roots_and_limits() {
+    let dir = std::env::temp_dir().join(format!("sight-init-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let bundle = api::init(&dir).unwrap();
+    let ws = sight_core::open(&bundle).unwrap();
+    assert_eq!(ws.roots, vec![".".to_string()], "roots survive init");
+    assert_eq!(ws.budgets.max_words_node, 250);
+    assert_eq!(ws.budgets.max_words_beat, 300);
+    assert_eq!(ws.budgets.max_words_feature, 600);
+    assert!((ws.budgets.min_coverage - 0.9).abs() < 0.001);
+
+    // And the file is editable: change a limit in the place a person would
+    // look for it and the loader must hear it.
+    let file = bundle.join("workspace.toml");
+    let text = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("max_words_node = 250", "max_words_node = 120");
+    std::fs::write(&file, text).unwrap();
+    let ws = sight_core::open(&bundle).unwrap();
+    assert_eq!(ws.budgets.max_words_node, 120, "an edited limit is read");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -9,7 +9,7 @@ This file is the contract. `sight spec` prints it. `sight brief <feature>` print
 1. Read the brief. It names the objective, the changed files, the affected nodes, and the files you must write.
 2. Choose the feature kind: `feature`, `bug`, `refactor`, `spike`, or `docs`.
 3. Create or update the node, map, and story files. Write one node at a time so live mode can show the map forming.
-4. After each write, call `sight emit <type> --subject <id> --path <file>`. It is a one-shot command; if no window is open it exits 0 and does nothing. Never block on it, never retry it, never treat a failure as a reason to stop.
+4. This version has no live mode, so nothing follows a write. When live mode lands it adds one command here: `sight emit`, one shot, which exits 0 when no window listens. Never block on it, never retry it, never treat a failure as a reason to stop.
 5. If a choice blocks you, write a decision file. Do not guess.
 6. Run `sight check --strict`. Fix every error. Do not claim success until it passes.
 7. Report which files you wrote and any anchor you could not resolve.
@@ -28,7 +28,7 @@ This file is the contract. `sight spec` prints it. `sight brief <feature>` print
 - If the code does not exist yet, set `planned = true` on the anchor.
 - Do not write `views/` unless the brief asks. `flow`, `prose`, and `source` are the defaults.
 - Do not write SVG, HTML, or view scripts. The agent writes data, prose, and decisions.
-- The files are the truth. `sight emit` is a courtesy to an open window, not a step in the build. If you forget it, the next person to open the workspace still sees the right thing.
+- The files are the truth. Live mode is a courtesy to an open window, not a step in the build. If the app never hears about a write, the next person to open the workspace still sees the right thing.
 - If you add an environment variable, a secret, a feature flag, a scheduled job, or a one-shot script, it is a node with a schema, not a line buried in code. See below.
 
 ## The runtime surface

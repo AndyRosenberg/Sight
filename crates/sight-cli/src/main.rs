@@ -41,7 +41,7 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from("."));
 
     let result = match args[0].as_str() {
-        "check" => check(&root, flags.closure),
+        "check" => check(&root, flags.closure, flags.strict),
         "levels" => levels(&root),
         "view" => view(&root, &flags),
         "nodes" => nodes(&root),
@@ -53,6 +53,7 @@ fn main() {
         "brief" => brief(&root, flags.feature.clone()),
         "new" => new(&root, &flags),
         "session" => session(&root, &flags),
+        "spec" => spec(),
         other => {
             eprintln!("unknown command `{other}`\n");
             help();
@@ -85,9 +86,13 @@ fn help() {
   sight session end [id]          close it
   sight session show [id]         the story of how it went
   sight session diff [id]         files changed since the session began
+  sight spec                      the agent contract, as an agent reads it
 
 Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --print  --path PATH
-       --actor NAME  --title TEXT"
+       --actor NAME  --title TEXT  --closure  --strict
+
+  --closure   judge the change against the session, not the whole bundle
+  --strict    a warning is a failure, for CI and for the agent contract"
     );
 }
 
@@ -101,16 +106,24 @@ fn init(root: &Path) -> Result<()> {
 /// The window is a separate binary. Launching it from here keeps `sight`
 /// the one command a person has to remember.
 fn app(root: PathBuf) -> Result<()> {
-    let exe = std::env::current_exe()?;
+    // `current_exe` reports the path that was typed, not where a symlink
+    // points. An installed `sight` lives on the path and links into the app
+    // bundle, so without this the window is looked for beside the link — in
+    // `~/.local/bin`, where it has never been.
+    let exe = std::fs::canonicalize(std::env::current_exe()?)?;
     let dir = exe.parent().unwrap_or(std::path::Path::new("."));
     let candidates = [
-        dir.join("sight-app"),
-        dir.parent().unwrap_or(dir).join("sight-app"),
+        dir.join(window_name()),
+        dir.parent().unwrap_or(dir).join(window_name()),
     ];
-    let bin = candidates
-        .iter()
-        .find(|p| p.is_file())
-        .context("sight-app is not built; run `cargo build`")?;
+    // Two people hit this: one builds the app, one installed it. Telling the
+    // second to run cargo is advice they cannot take.
+    let hint = if exe.components().any(|c| c.as_os_str() == "target") {
+        "sight-app is not built; run `cargo build -p sight-app`"
+    } else {
+        "sight-app is missing beside `sight`; run `sight install` again, or reinstall Sight"
+    };
+    let bin = candidates.iter().find(|p| p.is_file()).context(hint)?;
     let status = std::process::Command::new(bin)
         .arg(root)
         .status()
@@ -219,15 +232,27 @@ fn install(flags: &Flags) -> Result<()> {
         .unwrap_or_else(sight_core::install::default_dir);
 
     let status = if flags.print {
-        sight_core::install::status()
+        sight_core::install::status(&dir)
     } else {
         let source = std::env::current_exe()?;
         sight_core::install::install(&source, &dir)?
     };
 
+    // Three questions, three lines: is it in this folder, is the window
+    // beside it, and does typing `sight` reach it.
+    if Path::new(&status.target).is_file() {
+        println!("sight is at {}", status.target);
+    } else {
+        println!("nothing is installed at {}", status.target);
+    }
+    match &status.window {
+        Some(path) => println!("sight-app is beside it at {path}"),
+        None => println!("sight-app is not there; `sight app` will not find the window"),
+    }
     match &status.found {
-        Some(path) => println!("sight is on the path at {path}"),
-        None => println!("sight is not on the path"),
+        Some(path) if *path != status.target => println!("typing `sight` runs {path} instead"),
+        Some(_) => {}
+        None => println!("typing `sight` finds nothing yet"),
     }
     if !status.target_on_path {
         println!(
@@ -241,7 +266,7 @@ fn install(flags: &Flags) -> Result<()> {
     Ok(())
 }
 
-fn check(root: &Path, closure: bool) -> Result<()> {
+fn check(root: &Path, closure: bool, strict: bool) -> Result<()> {
     let ws = sight_core::open(root)?;
     let domains = ws.nodes.iter().filter(|n| n.depth == 1).count();
 
@@ -295,9 +320,26 @@ fn check(root: &Path, closure: bool) -> Result<()> {
             .unwrap_or_default();
         println!("  {mark} {file}: {} [{}]", d.message, d.code);
     }
-    if errors > 0 {
+    // `--strict` is the gate a CI job and the agent contract both mean: a
+    // warning is a thing nobody is going to fix, so it fails here.
+    if errors > 0 || (strict && warnings > 0) {
         std::process::exit(1);
     }
+    Ok(())
+}
+
+/// The agent contract, printed from the file rather than restated, so the
+/// binary and the document cannot drift apart.
+fn window_name() -> &'static str {
+    if cfg!(windows) {
+        "sight-app.exe"
+    } else {
+        "sight-app"
+    }
+}
+
+fn spec() -> Result<()> {
+    print!("{}", include_str!("../../../docs/agent-spec.md"));
     Ok(())
 }
 
@@ -421,6 +463,8 @@ struct Flags {
     print: bool,
     /// Compare the bundle against what the session changed.
     closure: bool,
+    /// Fail on warnings, the way CI and the agent contract mean.
+    strict: bool,
     /// The feature kind for `sight new`, e.g. `bug`.
     kind: Option<String>,
     /// Who is working, for `sight session start`.
@@ -464,11 +508,19 @@ impl Flags {
                 "--port" => f.port = value().and_then(|v| v.parse().ok()),
                 "--print" => f.print = true,
                 "--closure" => f.closure = true,
+                "--strict" => f.strict = true,
                 "--kind" => f.kind = value(),
                 "--actor" => f.actor = value(),
                 "--title" => f.title = value(),
                 _ if !arg.starts_with("--") => f.positional.push(arg.to_string()),
-                _ => {}
+                // A flag nobody reads is worse than a flag that fails: it
+                // looks like it did something. `sight check --strict` was
+                // green on warnings for exactly this reason.
+                other => {
+                    eprintln!("unknown flag `{other}`\n");
+                    help();
+                    std::process::exit(2);
+                }
             }
             i += 1;
         }

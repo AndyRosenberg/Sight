@@ -22,7 +22,8 @@ The bar is a stranger cloning the repository and reaching a working map without 
 - [x] `README.md` screenshots are current.
 - [x] The code pane is an editor: it opens at the anchor, saves with a fingerprint, and refuses a save when the file moved under it.
 - [x] The reading pane resizes, and the code tab follows the selection even while it is hidden.
-- [ ] A release binary is built for macOS and Linux by CI, not by hand. The workflow is written; the first green tag is what ticks this box.
+- [x] A release binary is built for macOS, Windows, and Linux by CI, not by hand, and a checksum file is attached to the release.
+- [x] A macOS download opens on a machine that has never seen it. The bundle is signed locally, so Gatekeeper offers "Open Anyway" instead of reporting the app as damaged.
 
 ## 0.2 — "an agent can work with it"
 
@@ -52,4 +53,4 @@ Editing is in 1.0, because reading a story and being unable to fix the code it d
 
 ## The tag
 
-`v0.1.0` when the four unchecked boxes in 0.1 are done. The format is at `schema = 1` from that tag and does not change without a `sight migrate`, which is itself reviewed like code.
+`v0.1.0` when every box in 0.1 is ticked. The format is at `schema = 1` from that tag and does not change without a `sight migrate`, which is itself reviewed like code.
