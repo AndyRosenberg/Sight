@@ -41,10 +41,19 @@ jobs:
 
       - run: npm ci
 
-      # `sight-app` lists the CLI as a bundled resource, and the build script
-      # fails if the file is not there yet — so this comes before the first
-      # cargo command, not just before a bundle. It is the same script the
-      # laptop runs, which is the only way the two can stay honest.
+      - name: Frontend types
+        run: npm run check
+
+      # The frontend comes before the first cargo command, and both of these
+      # steps have to be here for the same reason: the window is not a crate
+      # that compiles on its own. `sight-app` embeds `dist/` through
+      # `generate_context!` and lists the CLI as a bundled resource, so with
+      # either one missing the app fails to compile — which is a lint failure
+      # that has nothing to do with lints. A laptop hides both, because the
+      # last build left them lying around.
+      - name: Frontend build
+        run: npm run build
+
       - name: Stage the CLI sidecar
         run: bash scripts/sidecar.sh
 
@@ -56,12 +65,6 @@ jobs:
 
       - name: The format's own tests
         run: cargo test --workspace
-
-      - name: Frontend types
-        run: npm run check
-
-      - name: Frontend build
-        run: npm run build
 
       # The repository describes itself. A commit that breaks its own map is
       # a commit that has already lied about what it did.
