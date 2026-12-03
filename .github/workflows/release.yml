@@ -23,10 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             bundles: app,dmg
-          - os: macos-14
+          - os: macos-latest
             target: x86_64-apple-darwin
             bundles: app,dmg
           - os: ubuntu-22.04
@@ -37,7 +37,7 @@ jobs:
             bundles: nsis
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Linux build dependencies
         if: runner.os == 'Linux'
@@ -55,24 +55,18 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
 
       - run: npm ci
 
-      # The sidecar is a real binary beside the app, so it is built for the
-      # same target and named the way Tauri looks for it.
-      - name: Build the CLI sidecar
+      # The sidecar is a real binary beside the app, built for the same target
+      # and named the way Tauri looks for it. Same script as CI and the laptop.
+      - name: Stage the CLI sidecar
         shell: bash
-        run: |
-          cargo build --release -p sight-cli --target ${{ matrix.target }}
-          mkdir -p src-tauri/binaries
-          cp target/${{ matrix.target }}/release/sight \
-             src-tauri/binaries/sight-${{ matrix.target }}
-          cp target/${{ matrix.target }}/release/sight.exe \
-             src-tauri/binaries/sight-${{ matrix.target }}.exe 2>/dev/null || true
+        run: bash scripts/sidecar.sh ${{ matrix.target }}
 
       # `CI` stops the macOS bundler from driving Finder to style the disk
       # image window. A headless runner has no Finder to drive, and the

@@ -15,10 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-14]
+        os: [ubuntu-22.04, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Linux build dependencies
         if: runner.os == 'Linux'
@@ -34,12 +34,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
 
       - run: npm ci
+
+      # `sight-app` lists the CLI as a bundled resource, and the build script
+      # fails if the file is not there yet — so this comes before the first
+      # cargo command, not just before a bundle. It is the same script the
+      # laptop runs, which is the only way the two can stay honest.
+      - name: Stage the CLI sidecar
+        run: bash scripts/sidecar.sh
 
       - name: Formatting
         run: cargo fmt --all --check

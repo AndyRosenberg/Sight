@@ -29,8 +29,4 @@ run = "cargo fmt --all"
 
 [tasks.sidecar]
 description = "Stage the CLI beside the app so the bundle can ship it"
-run = """
-cargo build --release -p sight-cli
-mkdir -p src-tauri/binaries
-cp target/release/sight "src-tauri/binaries/sight-$(rustc -vV | sed -n 's/host: //p')"
-"""
+run = "bash scripts/sidecar.sh"
