@@ -1,0 +1,66 @@
+name: sums-probe
+
+# Temporary: runs the checksum step against the existing v0.1.0 draft so a
+# failure can be read in seconds instead of after a full four-target rebuild.
+# Delete this file once SHA256SUMS.txt lands.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sums:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hash the downloads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v0.1.0
+        run: |
+          set -euo pipefail
+
+          # A failed step is the only thing this workflow ever tells anyone,
+          # and the log needs a token to read. So a failure explains itself in
+          # an annotation instead. fd 3 keeps that sentence out of `$(...)`.
+          exec 3>&1
+          fail() { echo "::error::$*" >&3; exit 1; }
+          ghq() { gh "$@" 2>/tmp/gh.err || fail "gh $*: $(tr '\n' ' ' </tmp/gh.err | tail -c 300)"; }
+
+          api="repos/${GITHUB_REPOSITORY}/releases"
+
+          # `gh release download` looks the release up by tag and a draft does
+          # not answer to that name, so the id comes from the list instead.
+          id="$(ghq api "$api" --jq "first(.[] | select(.tag_name == \"${TAG}\") | .id) // empty")"
+          [ -n "$id" ] || fail "no release carries the tag ${TAG}"
+
+          mkdir -p artifacts
+          cd artifacts
+
+          # Only the files a person can run are hashed. The body is not an
+          # artifact, and neither is the checksum file this step writes.
+          ghq api "$api/$id/assets" --jq '.[] | "\(.id) \(.name)"' \
+            | while read -r asset name; do
+                case "$name" in
+                  *.dmg|*.exe|*.AppImage|*.deb|*.tar.gz)
+                    echo "getting $name"
+                    ghq api "$api/assets/$asset" \
+                      -H "Accept: application/octet-stream" > "$name"
+                    ;;
+                esac
+              done
+
+          find . -maxdepth 1 -type f \
+            \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' \
+               -o -name '*.deb' -o -name '*.tar.gz' \) \
+            -exec shasum -a 256 {} + | sed 's|\./||' | sort -k2 > /tmp/SHA256SUMS.txt
+          cat /tmp/SHA256SUMS.txt
+          count="$(wc -l < /tmp/SHA256SUMS.txt)"
+          [ "$count" -ge 1 ] || fail "the release has no assets to hash"
+
+          ghq api -X POST "$api/$id/assets?name=SHA256SUMS.txt" \
+            -H "Content-Type: text/plain" --input /tmp/SHA256SUMS.txt > /dev/null
+          echo "attached SHA256SUMS.txt"
