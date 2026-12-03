@@ -120,50 +120,38 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     steps:
+      # `gh release ...` asks git which repository it is in, so this job needs
+      # a checkout even though it reads nothing from the tree. Without one it
+      # fails with "fatal: not a git repository", which reads like a missing
+      # release and is not.
+      - uses: actions/checkout@v5
+
       - name: Hash the downloads
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
-          # A failed step is the only thing this workflow ever tells anyone,
-          # and the log needs a token to read. So a failure explains itself in
-          # an annotation instead. fd 3 keeps that sentence out of `$(...)`.
+          # A red step is all a stranger sees, and reading the log needs a
+          # token, so a failure says what broke in an annotation. fd 3 keeps
+          # the sentence out of the `$(...)` that captured it.
           exec 3>&1
           fail() { echo "::error::$*" >&3; exit 1; }
-          ghq() { gh "$@" 2>/tmp/gh.err || fail "gh $*: $(tr '\n' ' ' </tmp/gh.err | tail -c 300)"; }
+          run() { "$@" 2>/tmp/err || fail "$*: $(tr '\n' ' ' </tmp/err | tail -c 300)"; }
 
-          api="repos/${GITHUB_REPOSITORY}/releases"
-
-          # `gh release download` looks the release up by tag and a draft does
-          # not answer to that name, so the id comes from the list instead.
-          id="$(ghq api "$api" --jq "first(.[] | select(.tag_name == \"${GITHUB_REF_NAME}\") | .id) // empty")"
-          [ -n "$id" ] || fail "no release carries the tag ${GITHUB_REF_NAME}"
-
-          mkdir -p artifacts
+          run gh release download "${GITHUB_REF_NAME}" --dir artifacts
           cd artifacts
 
-          # Only the files a person can run are hashed. The body is not an
-          # artifact, and neither is the checksum file this step writes.
-          ghq api "$api/$id/assets" --jq '.[] | "\(.id) \(.name)"' \
-            | while read -r asset name; do
-                case "$name" in
-                  *.dmg|*.exe|*.AppImage|*.deb|*.tar.gz)
-                    echo "getting $name"
-                    ghq api "$api/assets/$asset" \
-                      -H "Accept: application/octet-stream" > "$name"
-                    ;;
-                esac
-              done
-
+          # Only the files a person can run are hashed. The checksum file is
+          # written outside this folder, because the shell creates a redirect
+          # target before the command runs, and an empty SHA256SUMS.txt would
+          # end up hashing itself.
           find . -maxdepth 1 -type f \
             \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' \
                -o -name '*.deb' -o -name '*.tar.gz' \) \
             -exec shasum -a 256 {} + | sed 's|\./||' | sort -k2 > /tmp/SHA256SUMS.txt
           cat /tmp/SHA256SUMS.txt
-          count="$(wc -l < /tmp/SHA256SUMS.txt)"
-          [ "$count" -ge 1 ] || fail "the release has no assets to hash"
+          test -s /tmp/SHA256SUMS.txt || fail "the release has no assets to hash"
 
-          ghq api -X POST "$api/$id/assets?name=SHA256SUMS.txt" \
-            -H "Content-Type: text/plain" --input /tmp/SHA256SUMS.txt > /dev/null
+          run gh release upload "${GITHUB_REF_NAME}" /tmp/SHA256SUMS.txt --clobber
           echo "attached SHA256SUMS.txt"
