@@ -120,16 +120,50 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     steps:
-      - env:
+      - name: Hash the downloads
+        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download "${GITHUB_REF_NAME}" --dir artifacts
+          set -euo pipefail
+          api="repos/${GITHUB_REPOSITORY}/releases"
+
+          # `gh release download` looks the release up by tag and a draft does
+          # not answer to that name, so the id comes from the list instead.
+          id="$(gh api "$api" \
+                 --jq ".[] | select(.tag_name == \"${GITHUB_REF_NAME}\") | .id" \
+                 | head -1)"
+          if [ -z "$id" ]; then
+            echo "no release carries the tag ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          echo "release $id"
+
+          mkdir -p artifacts
           cd artifacts
-          # The release body is not an artifact, so only the files that a
-          # person can run are hashed.
+          # Only the files a person can run are hashed. The body is not an
+          # artifact, and neither is the checksum file this step writes.
+          gh api "$api/$id/assets" --jq '.[] | "\(.id) \(.name)"' \
+            | while read -r asset name; do
+                case "$name" in
+                  *.dmg|*.exe|*.AppImage|*.deb|*.tar.gz)
+                    echo "getting $name"
+                    gh api "$api/assets/$asset" \
+                      -H "Accept: application/octet-stream" > "$name"
+                    ;;
+                esac
+              done
+
           find . -maxdepth 1 -type f \
             \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' \
                -o -name '*.deb' -o -name '*.tar.gz' \) \
-            -exec shasum -a 256 {} + | sed 's|\./||' | sort -k2 > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          gh release upload "${GITHUB_REF_NAME}" SHA256SUMS.txt --clobber
+            -exec shasum -a 256 {} + | sed 's|\./||' | sort -k2 > /tmp/SHA256SUMS.txt
+          cat /tmp/SHA256SUMS.txt
+          count="$(wc -l < /tmp/SHA256SUMS.txt)"
+          if [ "$count" -lt 1 ]; then
+            echo "nothing to hash — the release has no assets"
+            exit 1
+          fi
+
+          gh api -X POST "$api/$id/assets?name=SHA256SUMS.txt" \
+            -H "Content-Type: text/plain" --input /tmp/SHA256SUMS.txt > /dev/null
+          echo "attached SHA256SUMS.txt"
