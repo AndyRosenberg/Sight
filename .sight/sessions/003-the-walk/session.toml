@@ -1,0 +1,8 @@
+schema = 1
+id = "003-the-walk"
+title = "The walk, and a condition you can read"
+status = "closed"
+base = "92c6038"
+feature = "000-base-editor"
+actor = "claude-code"
+started_unix = 1796256000

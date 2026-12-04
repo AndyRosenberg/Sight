@@ -94,6 +94,7 @@ jobs:
             On macOS, right-click → Open. On Windows, "More info" → "Run
             anyway". On Linux, `chmod +x` the AppImage.
 
+            What changed in this version is `CHANGELOG.md` in the repository.
             The version follows the format, not the app. See `docs/release.md`.
           releaseDraft: true
           prerelease: false

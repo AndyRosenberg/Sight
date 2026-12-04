@@ -1,6 +1,6 @@
 {
   "name": "sight",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "description": "See the system, read the story, then the code.",
   "type": "module",

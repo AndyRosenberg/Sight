@@ -1,7 +1,7 @@
 schema = 1
 id = "001-navigation-and-the-matrix"
 title = "Navigation and the matrix"
-status = "active"
+status = "closed"
 base = "8a45ce2"
 feature = "000-base-editor"
 actor = "claude-code"

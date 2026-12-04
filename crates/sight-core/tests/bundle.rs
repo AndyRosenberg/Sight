@@ -469,7 +469,7 @@ fn a_fresh_bundle_keeps_its_roots_and_limits() {
 }
 
 #[test]
-fn a_walk_ranks_by_hops_and_raises_the_level_to_its_origin() {
+fn a_walk_ranks_by_hops_from_its_origin() {
     // a → b → c, and d, which nothing touches.
     let f = Fixture::new("walk");
     f.file("src/a.rs");
@@ -482,12 +482,10 @@ fn a_walk_ranks_by_hops_and_raises_the_level_to_its_origin() {
         "\n[[nodes]]\nid = \"a\"\n\n[[nodes]]\nid = \"a.one\"\n\n[[nodes]]\nid = \"a.two\"\n\n[[nodes]]\nid = \"a.three\"\n\n[[nodes]]\nid = \"a.four\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\n\n[[edges]]\nfrom = \"a.two\"\nto = \"a.three\"\nkind = \"calls\"\n",
     );
 
-    // The origin is at depth 2, so a level-1 request has to rise to it:
-    // ranking a level that does not draw the start would rank nothing.
     let slice = api::slice(
         f.repo(),
         api::SliceQuery {
-            level: 1,
+            level: 2,
             scope: None,
             feature: None,
             limit: None,
@@ -497,7 +495,6 @@ fn a_walk_ranks_by_hops_and_raises_the_level_to_its_origin() {
     )
     .unwrap();
 
-    assert_eq!(slice.level, 2);
     assert_eq!(slice.origin.as_deref(), Some("a.two"));
 
     let at = |id: &str| slice.nodes.iter().find(|n| n.id == id).unwrap().distance;
@@ -533,4 +530,38 @@ fn no_walk_means_no_origin_and_no_distance() {
 
     assert!(slice.origin.is_none());
     assert!(slice.nodes.iter().all(|n| n.distance.is_none()));
+}
+
+#[test]
+fn a_walk_at_a_coarser_level_starts_at_the_box_that_contains_the_origin() {
+    // Level one draws domains. `a.two` is inside `a`, and the reader can see
+    // `a`, so that is where the ranking starts. Raising the level instead
+    // would jump the reader into modules they did not ask for.
+    let f = Fixture::new("walk-coarse");
+    f.file("src/a.rs");
+    f.node("a", "domain", None);
+    f.node("a.one", "module", Some("src/a.rs"));
+    f.node("b", "domain", None);
+    f.node("b.one", "module", Some("src/a.rs"));
+    f.map(
+        "a",
+        "\n[[nodes]]\nid = \"a\"\n\n[[nodes]]\nid = \"a.one\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"b.one\"\nkind = \"calls\"\n",
+    );
+
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 1,
+            layout: Some("flow".into()),
+            from: Some("a.one".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(slice.level, 1, "the level the reader asked for");
+    assert_eq!(slice.origin.as_deref(), Some("a"));
+    let at = |id: &str| slice.nodes.iter().find(|n| n.id == id).unwrap().distance;
+    assert_eq!(at("a"), Some(0));
+    assert_eq!(at("b"), Some(1), "one hop over the coarsened edge");
 }

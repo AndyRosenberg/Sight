@@ -203,10 +203,10 @@
   async function apply(next: nav.Subject, push = true) {
     // A node has to be on the page to be read, so asking for one raises
     // the level to where it is drawn rather than selecting an absence.
-    // A walk does the same: its origin has to be drawn for the walk to
-    // mean anything, so asking for one raises the level to where it lives.
-    const deep = next.from ?? next.node;
-    const depth = deep ? deep.split(".").length : 0;
+    // A walk does not: the slice promotes its origin to the box that
+    // contains it, so pressing "from the click" on the domain level ranks
+    // the domains instead of jumping into the modules.
+    const depth = next.node ? next.node.split(".").length : 0;
     next = { ...next, level: Math.max(next.level, depth) };
     level = next.level;
     scope = next.scope;

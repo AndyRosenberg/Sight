@@ -131,7 +131,16 @@ fn view_flow_walks_from_a_named_start() {
     // have to know the id to ask the question the window asks.
     let f = Fixture::new("from-entry");
     f.walk("a.one", "a");
+    // The default level draws domains, so the walk starts at the domain the
+    // click lives in. Asking for level two starts at the click itself.
     let (ok, text) = run(f.repo(), &["view", "flow", "--from", "entry", "--json"]);
+    assert!(ok, "{text}");
+    assert!(text.contains("\"origin\":\"a\""), "{text}");
+
+    let (ok, text) = run(
+        f.repo(),
+        &["view", "flow", "--from", "entry", "--level", "2", "--json"],
+    );
     assert!(ok, "{text}");
     assert!(text.contains("\"origin\":\"a.one\""), "{text}");
     assert!(text.contains("\"distance\":0"), "{text}");

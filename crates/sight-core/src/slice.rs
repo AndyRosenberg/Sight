@@ -123,24 +123,7 @@ impl Default for Request<'_> {
 }
 
 pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
-    // A walk starts at a place, and a place has a depth. Ranking a level
-    // that does not draw the origin would rank nothing, so the walk raises
-    // the level to where its start actually lives. Asking for a walk is
-    // asking for the picture around that node, not for a coarser one.
-    let mut level = req.level;
-    if let Some(id) = req.from {
-        // `idx.nodes` is the arena, so a slot is not a position.
-        if let Some(node) = idx
-            .nodes
-            .iter()
-            .enumerate()
-            .find(|(slot, _)| idx.name(*slot as u32) == id)
-            .map(|(_, node)| node)
-        {
-            level = level.max(node.depth);
-        }
-    }
-    let mut coarse = level::coarsen(idx, level);
+    let mut coarse = level::coarsen(idx, req.level);
 
     // A scope is a prefix, not a selector. `editor` means the subtree
     // rooted at `editor` and nothing else, so drilling in never has to
@@ -167,11 +150,23 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
     // Placement. Authored positions in layout.toml override it, because
     // layout never affects meaning and deleting it only changes the picture.
     let arcs: Vec<(u32, u32)> = coarse.edges.iter().map(|e| (e.src, e.dst)).collect();
-    // A walk origin is a node id, and an id the level does not draw is not
-    // an origin: ranking from a box nobody can see would be a mystery.
-    let origin = req
-        .from
-        .and_then(|id| coarse.nodes.iter().copied().find(|&i| idx.name(i) == id));
+    // A walk starts at a place, and a level may not draw that place: at level
+    // one the click sits inside a domain box, and the box is the thing the
+    // reader can see. So the origin is the deepest drawn node that contains
+    // the id asked for. A walk works at every zoom instead of dragging the
+    // reader into a level they did not ask for, and the legend names the box
+    // the ranking actually started from.
+    let origin = req.from.and_then(|id| {
+        coarse
+            .nodes
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let name = idx.name(i);
+                name == id || id.starts_with(&format!("{name}."))
+            })
+            .max_by_key(|&i| idx.name(i).len())
+    });
     let placement = crate::layout::place(idx, &coarse.nodes, &arcs, req.mode, origin);
     // Flow mode drops containers, so the nodes it placed are the nodes to
     // draw. Structure mode draws everything it was given.
