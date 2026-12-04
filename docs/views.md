@@ -56,10 +56,14 @@ In live mode, the open view updates as the agent writes. A new node fades in; a 
 The URL is the subject, so every place in the app has one, and a link is a place:
 
 ```text
-?level=3&scope=core&node=core.check&view=flow&pane=story&layout=flow&edge=core.check|ops.check|triggers&session=002-the-download
+?level=3&scope=core&node=core.check&view=flow&pane=story&layout=flow&edge=core.check|ops.check|triggers&session=002-the-download&feature=001-let-them-in
 ```
 
-`from` is a node id, and it turns the picture into a walk: rank becomes distance from that node. `level` and `scope` say how deep and where. `node` is what is selected, `edge` is `from|to|kind` when the subject is a connection. `pane` says which of the three readings is open, and `session` says which session the session pane is showing — only while that pane is open, because the pane you are not reading is not part of where you are. Back and forward are the browser's, and nothing keeps a second stack that could disagree with the bar.
+`from` is a node id, and it turns the picture into a walk: rank becomes distance from that node. `level` and `scope` say how deep and where. `node` is what is selected, `edge` is `from|to|kind` when the subject is a connection. `pane` says which of the three readings is open, and `session` says which session the session pane is showing — only while that pane is open, because the pane you are not reading is not part of where you are. `feature` is the story being read. A feature is a reading of the same code, so flipping to another one is a navigation: the address bar records it, the back button returns to the reading you left, and the map lights the parts that story is about while the rest of the system stays on screen at a lower weight.
+
+With no `feature` the map is the whole system, with every box lit and no change marked. A change only exists relative to a story, so nothing claims to be added or removed until a reader picks one.
+
+Back and forward are the browser's, and nothing keeps a second stack that could disagree with the bar.
 
 ## The view contract
 

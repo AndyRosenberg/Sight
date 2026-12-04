@@ -2,6 +2,26 @@
 
 The version follows the format, not the app. See [docs/release.md](docs/release.md).
 
+## 0.1.2
+
+Every story in the bundle, not just the first one.
+
+**A feature is a reading.** The header names the story you are in and lists the
+rest. Picking one lights the parts it is about, dims the rest without removing
+it, frames the story rather than the wall, and puts its Before, Pressure,
+Decision, and Cost in the reading pane with its beats and its cast. Clicking a
+part of the cast is how a reader gets from a story to the code it is about.
+`?feature=<id>` is part of the address, so flipping is a navigation. See
+[ADR 0018](docs/decisions/0018-a-feature-is-a-reading.md).
+
+**The whole system is the default.** A bundle used to open on whichever feature
+sorted first, which dimmed four domains and called them unimportant. With no
+`feature` the map now draws every box, lights every one, and marks no change,
+because a change only exists relative to a story.
+
+**`sight --version`.** Which binary you have is the first question after a
+download, and it was the one the command line could not answer.
+
 ## 0.1.1
 
 The picture became a story about one place, and the checker stopped guessing.

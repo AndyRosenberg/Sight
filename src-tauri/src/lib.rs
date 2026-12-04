@@ -38,6 +38,7 @@ pub fn run(start: Option<PathBuf>) {
             commands::levels,
             commands::slice,
             commands::node,
+            commands::feature,
             commands::source,
             commands::write_file,
             commands::edge,

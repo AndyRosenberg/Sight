@@ -144,6 +144,8 @@ id = "loader-reads-anchor"
 
 An edge may name itself with `id`. The name is a file stem: the prose goes in `edges/<id>.md` beside the map that declared it. Name an edge when the reason for the arrow is not obvious from its label, which is most arrows. A named edge with no file is an error.
 
+The `[[nodes]]` list is also the cast of the story: the reader lights these and dims the rest of the system, and the order they appear in is the order the beats walk through them. Name the parts your story is actually made of. A feature that names three nodes out of sixty dims most of the screen, which is a true statement about the feature and a bad one about the reading.
+
 An edge may also carry the condition it applies under:
 
 ```toml

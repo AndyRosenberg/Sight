@@ -343,7 +343,7 @@ fn check(root: &Path, closure: bool, strict: bool) -> Result<()> {
         let file = d
             .file
             .as_ref()
-            .map(|f| f.display().to_string())
+            .map(|f| shorten(f, &ws.repo))
             .unwrap_or_default();
         println!("  {mark} {file}: {} [{}]", d.message, d.code);
     }
@@ -353,6 +353,16 @@ fn check(root: &Path, closure: bool, strict: bool) -> Result<()> {
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// A path in a report is relative to the repository. An absolute path is noise
+/// in a terminal, it differs between two machines reading the same bundle, and
+/// it does not survive being pasted into a review.
+fn shorten(path: &Path, repo: &Path) -> String {
+    path.strip_prefix(repo)
+        .unwrap_or(path)
+        .display()
+        .to_string()
 }
 
 /// The agent contract, printed from the file rather than restated, so the

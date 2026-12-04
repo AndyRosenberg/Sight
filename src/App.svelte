@@ -14,7 +14,9 @@
   import Edge from "./lib/panes/Edge.svelte";
   import Session from "./lib/panes/Session.svelte";
   import SessionPicker from "./lib/panes/SessionPicker.svelte";
-  import type { EdgeDetail, SessionInfo } from "./lib/bridge";
+  import FeaturePicker from "./lib/panes/FeaturePicker.svelte";
+  import Feature from "./lib/panes/Feature.svelte";
+  import type { EdgeDetail, FeatureDetail, SessionInfo } from "./lib/bridge";
 
   type View = "flow" | "dsm" | "outline";
   type Pane = "story" | "code" | "session";
@@ -48,6 +50,10 @@
   let openSession = $state<string | null>(null);
   /** The node the walk starts from, when the picture is a walk. */
   let from = $state<string | null>(null);
+  /** The story being read, when the reader picked one. Null means the first,
+   *  which is the reading a bundle opens on. */
+  let feature = $state<string | null>(null);
+  let featureDetail = $state<FeatureDetail | null>(null);
 
   /** The pane can be wide, but never wider than the window can pay for. */
   function setPaneWidth(next: number) {
@@ -75,10 +81,15 @@
     window.addEventListener("pointerup", stop);
   }
 
+  /** The feature being read, or null for the whole system. A reading is
+   *  something a reader chooses, so a bundle opens on the map and not on the
+   *  first story in the folder. */
+  const current = $derived(info?.features.find((f) => f.id === feature) ?? null);
+
   /** The walk this picture can be read along. A feature names its own when
    *  it has one, because a feature is a smaller story with a smaller start. */
   const walk = $derived.by(() => {
-    const own = info?.features[0]?.walk;
+    const own = current?.walk;
     if (own && (own.entry || own.root)) return own;
     return info?.walk ?? { entry: null, root: null };
   });
@@ -103,6 +114,7 @@
     edge: edgeKey,
     session: openSession,
     from,
+    feature,
   });
   /** Node ids the filter bar matched, or null when nothing is filtered. */
   let match = $state<Set<string> | null>(null);
@@ -127,6 +139,7 @@
       pane = start.pane;
       layout = start.layout;
       from = start.from;
+      feature = start.feature;
 
       info = await api.workspace();
       rows = await api.levels();
@@ -214,6 +227,7 @@
     pane = next.pane;
     layout = next.layout;
     from = next.from;
+    feature = next.feature;
     // Going back to a session link has to land on that session, and
     // leaving the pane does not forget which one you were reading.
     if (next.session && next.session !== openSession) openSession = next.session;
@@ -249,8 +263,29 @@
   }
 
   async function reload() {
-    const feature = info?.features[0]?.id;
-    data = await api.slice({ level, feature, scope, layout, from });
+    data = await api.slice({ level, feature: current?.id, scope, layout, from });
+  }
+
+  /** The feature's own prose, which is what the pane says when nothing is
+   *  selected: the story of the change, then the beats that walk through it. */
+  async function readFeature(id: string | null) {
+    if (!id) {
+      featureDetail = null;
+      return;
+    }
+    try {
+      featureDetail = await api.feature(id);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** Flipping to another reading. A feature is a place, so the address bar
+   *  records it and the back button returns to the one before. Picking the
+   *  one you are already in goes back to the top of it. */
+  async function pickFeature(id: string | null) {
+    if (id === current?.id && !selected && !edgeKey) return;
+    await apply({ ...subject, feature: id, node: null, edge: null }, true);
   }
 
   $effect(() => {
@@ -258,7 +293,13 @@
     void scope;
     void layout;
     void from;
+    void current;
     if (info) reload().catch((e) => (error = String(e)));
+  });
+
+  $effect(() => {
+    void current;
+    if (info) readFeature(current?.id ?? null);
   });
 
   $effect(() => {
@@ -474,10 +515,12 @@
           {activeSession.title}
         </button>
       {/if}
-      {#if info?.features[0]}
-        <span class="feature" title={info.features[0].objective}>
-          {info.features[0].title}
-        </span>
+      {#if info && info.features.length > 0}
+        <FeaturePicker
+          features={info.features}
+          current={current?.id ?? null}
+          onpick={pickFeature}
+        />
       {/if}
       {#if info && info.errors > 0}
         <span class="bad">{info.errors} errors</span>
@@ -642,7 +685,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
           <button
             data-on={pane === "story"}
             onclick={() => apply({ ...subject, pane: "story" }, false)}
-            disabled={!detail}
+            disabled={!detail && !featureDetail}
           >
             story
           </button>
@@ -664,6 +707,8 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
             <Edge {edge} onselect={select} />
           {:else if detail}
             <Story {detail} {titles} onnavigate={navigate} onanchor={open} />
+          {:else if featureDetail}
+            <Feature {featureDetail} onnavigate={select} />
           {:else}
             <div class="empty">
               <p>Pick a node.</p>
@@ -671,6 +716,12 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
                 Clicking a box reads it; the <code>›</code> on a domain opens the level inside it.
                 An arrow has a story too. A story's anchors open the code.
               </p>
+              {#if info && info.features.length > 0}
+                <p class="hint">
+                  The chip in the header lists the stories this bundle tells. Picking one lights the
+                  parts it is about and dims the rest.
+                </p>
+              {/if}
             </div>
           {/if}
         {:else if file}
@@ -870,13 +921,6 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     display: flex;
     align-items: center;
     gap: 12px;
-  }
-  .feature {
-    font: 11px var(--mono);
-    color: var(--muted);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 2px 9px;
   }
   .session-chip {
     display: flex;

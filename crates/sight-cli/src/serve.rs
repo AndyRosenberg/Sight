@@ -193,6 +193,10 @@ fn route(method: &str, path: &str, query: &str, body: &[u8], root: &Path) -> Res
             let kind = q.get("kind").context("missing ?kind")?;
             serde_json::to_string(&api::edge(root, &from, &to, &kind)?)?
         }
+        "/api/feature" => {
+            let id = q.get("id").context("missing ?id")?;
+            serde_json::to_string(&api::feature(root, &id)?)?
+        }
         "/api/sessions" => serde_json::to_string(&api::sessions(root)?)?,
         "/api/source" => {
             let rel = q.get("path").context("missing ?path")?;

@@ -41,6 +41,11 @@ pub fn load(root: impl AsRef<Path>) -> Result<Loaded> {
         );
     };
 
+    // Every path the loader hands out is built from this one, and readers
+    // join it back onto the bundle. A relative `bundle` would make the second
+    // join mean `.sight/.sight/...`, so the bundle is resolved once, here.
+    let bundle = bundle.canonicalize().unwrap_or(bundle);
+
     let mut out = Loaded::default();
     let ws_file = bundle.join("workspace.toml");
     let ws_toml = read_toml(&ws_file)?;

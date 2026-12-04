@@ -11,19 +11,22 @@
  * in a browser. Same shapes, so there is no web mode to keep in sync.
  */
 
+/** A feature in the index: enough to list it, not the story itself. */
+export interface FeatureInfo {
+  id: string;
+  title: string;
+  objective: string;
+  status: string;
+  walk: Walk;
+}
+
 export interface WorkspaceInfo {
   name: string;
   repo: string;
   root: string;
   nodes: number;
   domains: number;
-  features: {
-    id: string;
-    title: string;
-    objective: string;
-    status: string;
-    walk: Walk;
-  }[];
+  features: FeatureInfo[];
   /** The workspace's walk. A feature may name a smaller one. */
   walk: Walk;
   diagnostics: Diagnostic[];
@@ -70,6 +73,8 @@ export interface SliceNode {
   path: string;
   /** Hops from the walk's origin. Null when this box is not on the walk. */
   distance: number | null;
+  /** This box is part of the feature being read. Others are dimmed, not hidden. */
+  in_feature: boolean;
   x: number;
   y: number;
   w: number;
@@ -123,6 +128,22 @@ export interface NodeDetail {
   story: string;
   children: { id: string; title: string; kind: string }[];
   anchors: Anchor[];
+}
+
+/**
+ * One feature, read as a story. A feature names the parts it is about, says
+ * what came before, what forced the change, and what it cost, and may have
+ * beats that walk through it in order.
+ */
+export interface FeatureDetail {
+  id: string;
+  title: string;
+  objective: string;
+  status: string;
+  story: string;
+  beats: { id: string; text: string }[];
+  /** The nodes the feature's map names, in the order the beats visit them. */
+  cast: { id: string; title: string; kind: string }[];
 }
 
 export interface EdgeDetail {
@@ -225,6 +246,7 @@ export const workspace = () => call<WorkspaceInfo>("workspace");
 export const levels = () => call<LevelRow[]>("levels");
 export const slice = (query: SliceQuery) => call<Slice>("slice", { query });
 export const node = (id: string) => call<NodeDetail>("node", { id });
+export const feature = (id: string) => call<FeatureDetail>("feature", { id });
 export const source = (path: string) => call<SourceFile>("source", { path });
 
 /**

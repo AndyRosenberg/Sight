@@ -58,6 +58,12 @@ pub fn node(root: State<Root>, id: String) -> Result<api::NodeDetail, String> {
     api::node(&root.get()?, &id).map_err(|e| format!("{e:#}"))
 }
 
+/// One feature as a story: its Before, its beats, and the parts it names.
+#[tauri::command]
+pub fn feature(root: State<Root>, id: String) -> Result<api::FeatureDetail, String> {
+    api::feature(&root.get()?, &id).map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command]
 pub fn source(root: State<Root>, path: String) -> Result<api::SourceFile, String> {
     api::source(&root.get()?, &path).map_err(|e| format!("{e:#}"))

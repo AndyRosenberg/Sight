@@ -19,3 +19,4 @@ Short records of choices that constrain the product. Each one names the context,
 - [0015 — Conditions live on edges](0015-edge-attributes.md)
 - [0016 — Prose names its actor](0016-voice.md)
 - [0017 — A story starts somewhere](0017-walks.md)
+- [0018 — A feature is a reading, not a filter](0018-a-feature-is-a-reading.md)

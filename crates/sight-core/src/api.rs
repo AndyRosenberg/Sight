@@ -43,6 +43,25 @@ pub struct FeatureInfo {
     pub walk: crate::model::Walk,
 }
 
+/// One feature, read as a story rather than as a filter.
+///
+/// A feature is a reading of the system: it names the parts it is about, it
+/// has a Before, a Pressure, a Decision, and a Cost, and it may have beats
+/// that walk through the change in order. Flipping between features is
+/// flipping between readings of the same code, so the answer carries the
+/// story, the beats, and the cast in one call.
+#[derive(Debug, Serialize)]
+pub struct FeatureDetail {
+    pub id: String,
+    pub title: String,
+    pub objective: String,
+    pub status: String,
+    pub story: String,
+    pub beats: Vec<BeatInfo>,
+    /// The nodes the feature's map names, as links the pane can follow.
+    pub cast: Vec<ChildRef>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct LevelRow {
     pub level: u8,
@@ -417,11 +436,10 @@ pub fn levels(repo: &Path) -> Result<Vec<LevelRow>> {
 pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
     let ws = open(repo)?;
     let index = Index::build(&ws);
-    let feature = query
-        .feature
-        .as_deref()
-        .and_then(|id| ws.feature(id))
-        .or_else(|| ws.features.first());
+    // No feature named means the whole system, not the first story in the
+    // folder. A reading is something a reader chooses; a map that opened on
+    // one would tell them four domains are not part of anything.
+    let feature = query.feature.as_deref().and_then(|id| ws.feature(id));
     let req = Request {
         level: query.level.max(1),
         scope: query.scope.as_deref(),
@@ -437,6 +455,50 @@ pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
         ..Request::default()
     };
     Ok(slice::build(&index, &req))
+}
+
+pub fn feature(repo: &Path, id: &str) -> Result<FeatureDetail> {
+    let ws = open(repo)?;
+    let feature = ws
+        .feature(id)
+        .with_context(|| format!("no feature `{id}`"))?;
+    let dir = ws.root.join(&feature.dir);
+    let story = std::fs::read_to_string(dir.join("story.md")).unwrap_or_default();
+    let beats = feature
+        .beats
+        .iter()
+        .map(|beat| BeatInfo {
+            id: beat.clone(),
+            text: std::fs::read_to_string(dir.join("beats").join(format!("{beat}.md")))
+                .unwrap_or_default(),
+        })
+        .collect();
+    // The cast is the map's own list, in the order the map gives it, because
+    // that order is the order the beats walk through it.
+    let cast = feature
+        .map
+        .as_ref()
+        .map(|map| {
+            map.nodes
+                .iter()
+                .filter_map(|entry| ws.node(&entry.id))
+                .map(|n| ChildRef {
+                    id: n.id.clone(),
+                    title: n.title.clone(),
+                    kind: n.kind.as_str().to_string(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(FeatureDetail {
+        id: feature.id.clone(),
+        title: feature.title.clone(),
+        objective: feature.objective.clone(),
+        status: feature.status.clone(),
+        story,
+        beats,
+        cast,
+    })
 }
 
 pub fn node(repo: &Path, id: &str) -> Result<NodeDetail> {

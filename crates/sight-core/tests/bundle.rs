@@ -17,7 +17,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Fixture {
-        let dir = std::env::temp_dir().join(format!("sight-test-{name}-{}", std::process::id()));
+        Fixture::at(std::env::temp_dir().join(format!("sight-test-{name}-{}", std::process::id())))
+    }
+
+    fn at(dir: std::path::PathBuf) -> Fixture {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".sight/nodes")).unwrap();
         std::fs::write(
@@ -68,6 +71,25 @@ impl Fixture {
     fn map(&self, domain: &str, body: &str) -> &Self {
         let dir = self.dir.join(".sight/nodes").join(domain);
         std::fs::write(dir.join("map.toml"), format!("schema = 1\n{body}")).unwrap();
+        self
+    }
+
+    /// One feature: a story, a beat, and a map that names the parts it is about.
+    fn feature(&self, id: &str, map: &str) -> &Self {
+        let dir = self.dir.join(".sight/features").join(id);
+        std::fs::create_dir_all(dir.join("beats")).unwrap();
+        std::fs::write(
+            dir.join("feature.toml"),
+            format!("schema = 1\nid = \"{id}\"\nkind = \"feature\"\ntitle = \"A change\"\nobjective = \"Make one thing work.\"\nstatus = \"shipped\"\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("map.toml"), format!("schema = 1\n{map}")).unwrap();
+        std::fs::write(
+            dir.join("story.md"),
+            "## Before\n\nOne thing.\n\n## Pressure\n\nTwo.\n\n## Decision\n\nThree.\n\n## Cost\n\nFour.\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("beats/01-one.md"), "The first beat.\n").unwrap();
         self
     }
 }
@@ -564,4 +586,144 @@ fn a_walk_at_a_coarser_level_starts_at_the_box_that_contains_the_origin() {
     let at = |id: &str| slice.nodes.iter().find(|n| n.id == id).unwrap().distance;
     assert_eq!(at("a"), Some(0));
     assert_eq!(at("b"), Some(1), "one hop over the coarsened edge");
+}
+
+/// A feature is a reading of the same code: it lights the parts it names,
+/// including the boxes that hold them, and leaves the rest on the map.
+#[test]
+fn a_feature_lights_the_parts_it_names_and_the_boxes_that_hold_them() {
+    let f = Fixture::new("lens");
+    f.file("src/a.rs");
+    f.node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"))
+        .node("a.two", "module", Some("src/a.rs"))
+        .node("b", "domain", None)
+        .node("b.one", "module", Some("src/a.rs"));
+    f.map(
+        "a",
+        "\n[[nodes]]\nid = \"a.one\"\n\n[[nodes]]\nid = \"a.two\"\n",
+    );
+    f.feature(
+        "001-one",
+        "\n[[nodes]]\nid = \"a.one\"\nbeat = \"01-one\"\n",
+    );
+
+    let at = |level: u8| {
+        api::slice(
+            f.repo(),
+            api::SliceQuery {
+                level,
+                feature: Some("001-one".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+
+    let fine = at(2);
+    let lit = |id: &str| fine.nodes.iter().find(|n| n.id == id).unwrap().in_feature;
+    assert!(lit("a.one"), "the node the feature names");
+    assert!(!lit("a.two"), "its sibling is another story");
+    assert!(!lit("b.one"), "and so is another domain");
+
+    // At level one the reader sees domains, and the domain that holds the
+    // story's node is part of the cast.
+    let coarse = at(1);
+    let lit = |id: &str| coarse.nodes.iter().find(|n| n.id == id).unwrap().in_feature;
+    assert!(
+        lit("a"),
+        "a domain that holds a character belongs to the cast"
+    );
+    assert!(!lit("b"));
+}
+
+/// With no feature named, the map is the whole system: nothing is dimmed,
+/// because there is no story for a box to be outside of.
+#[test]
+fn no_feature_means_every_box_is_in_the_story() {
+    let f = Fixture::new("no-lens");
+    f.file("src/a.rs");
+    f.node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"))
+        .node("b", "domain", None)
+        .node("b.one", "module", Some("src/a.rs"));
+    f.feature("001-one", "\n[[nodes]]\nid = \"a.one\"\n");
+
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 2,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert!(
+        slice.nodes.iter().all(|n| n.in_feature),
+        "a bundle opens on the system, not on the first story in the folder"
+    );
+}
+
+/// A feature answers with its own prose, its beats in order, and the cast its
+/// map names, so the pane can read the story and then walk into the code.
+#[test]
+fn a_feature_reads_as_a_story_with_its_beats_and_cast() {
+    let f = Fixture::new("feature-detail");
+    f.file("src/a.rs");
+    f.node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"))
+        .node("a.two", "module", Some("src/a.rs"));
+    f.feature(
+        "001-one",
+        "\n[[nodes]]\nid = \"a.one\"\nbeat = \"01-one\"\n\n[[nodes]]\nid = \"a.two\"\nbeat = \"01-one\"\n",
+    );
+
+    let detail = api::feature(f.repo(), "001-one").unwrap();
+    assert_eq!(detail.title, "A change");
+    assert!(
+        detail.story.starts_with("## Before"),
+        "the prose comes back"
+    );
+    assert_eq!(detail.beats.len(), 1);
+    assert_eq!(detail.beats[0].text.trim(), "The first beat.");
+    assert_eq!(
+        detail
+            .cast
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a.one", "a.two"],
+        "the cast keeps the map's order, which is the order the beats walk"
+    );
+}
+
+/// `sight serve .` hands the loader the folder as the user typed it. The
+/// loader built every path it returned from that string, and every reader
+/// joined it back onto the bundle, so a story became `.sight/.sight/...` and
+/// arrived empty — in the terminal, and in the app when the folder was given
+/// relatively.
+#[test]
+fn a_bundle_opened_by_a_relative_path_still_finds_its_files() {
+    let name = format!("relative-{}", std::process::id());
+    let f = Fixture::at(
+        std::env::current_dir()
+            .unwrap()
+            .join("target/tmp")
+            .join(&name),
+    );
+    f.file("src/a.rs");
+    f.node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"));
+    f.feature("001-one", "\n[[nodes]]\nid = \"a.one\"\n");
+
+    let relative = std::path::Path::new("target/tmp").join(&name);
+    let detail = api::feature(&relative, "001-one").unwrap();
+    assert!(
+        detail.story.starts_with("## Before"),
+        "the feature story is found through a relative root"
+    );
+    assert_eq!(detail.beats[0].text.trim(), "The first beat.");
+
+    let node = api::node(&relative, "a.one").unwrap();
+    assert!(!node.story.is_empty(), "and so is a node's story");
 }

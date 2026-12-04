@@ -33,6 +33,10 @@ export interface Subject {
   session: string | null;
   /** The node the walk starts from. Rank becomes distance from here. */
   from: string | null;
+  /** The story being read. A feature is a reading of the system, not a
+   *  filter: flipping to another one changes which boxes are lit and what
+   *  the pane says, and the address bar records which reading you are in. */
+  feature: string | null;
 }
 
 export const HOME: Subject = {
@@ -45,6 +49,7 @@ export const HOME: Subject = {
   edge: null,
   session: null,
   from: null,
+  feature: null,
 };
 
 export function fromQuery(search: string): Subject {
@@ -61,6 +66,7 @@ export function fromQuery(search: string): Subject {
     edge: p.get("edge") || null,
     session: p.get("session") || null,
     from: p.get("from") || null,
+    feature: p.get("feature") || null,
   };
 }
 
@@ -74,6 +80,7 @@ export function toQuery(s: Subject): string {
   if (s.layout !== "flow") p.set("layout", s.layout);
   if (s.edge) p.set("edge", s.edge);
   if (s.from) p.set("from", s.from);
+  if (s.feature) p.set("feature", s.feature);
   // Only while the session pane is open: the pane you are not reading
   // is not part of where you are.
   if (s.session && s.pane === "session") p.set("session", s.session);

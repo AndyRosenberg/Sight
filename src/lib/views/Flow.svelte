@@ -28,6 +28,8 @@
   let ty = $state(0);
   let hovered = $state<string | null>(null);
   let dragging = $state(false);
+  /** How tall the sentence at the top of the pane is, so fit can clear it. */
+  let legend = $state(0);
 
   const byId = $derived(new Map(data.nodes.map((n) => [n.id, n])));
 
@@ -35,8 +37,17 @@
   const PILL_STEP = 20;
   /** The widest a condition is allowed to be before it is cut short. */
   const PILL_MAX = 236;
+  /**
+   * A condition is a caption on an arrow, so it needs an arrow. At a coarse
+   * level both ends of an edge are the same box, and a caption for it would
+   * land on top of the box it is about — where it would cover the title and
+   * point at nothing. The condition waits one level down, where the edge has
+   * two ends again.
+   */
+  const captioned = (e: SliceEdge) => Boolean(e.when) && e.from !== e.to;
+
   /** The number of conditions on screen, for the legend. */
-  const conditions = $derived(data.edges.filter((e) => e.when).length);
+  const conditions = $derived(data.edges.filter(captioned).length);
 
   // A node is a neighbour of itself so hover never dims the thing under
   // the cursor.
@@ -61,16 +72,32 @@
    * would shrink the six boxes that are the story to nothing. Fitting is a
    * viewport choice, not a filter: nothing is removed, and a pan finds the
    * rest.
+   *
+   * A feature fits the same way. The parts it is about are the reason the
+   * reader is here, and the rest of the system is context around them, so the
+   * frame holds the story and the pale boxes stay one pan away.
    */
   function fit() {
-    const on = walking ? data.nodes.filter((n) => n.distance !== null) : data.nodes;
+    let on = walking ? data.nodes.filter((n) => n.distance !== null) : data.nodes;
+    if (on.some((n) => !n.in_feature)) {
+      const story = on.filter((n) => n.in_feature);
+      if (story.length) on = story;
+    }
     const b = on.length ? frameOf(on) : data.bounds;
     if (!b.w || !b.h) return;
     const pad = 56;
-    const k = Math.min((width - pad * 2) / b.w, (height - pad * 2) / b.h, 1.35);
+    // The legend sits in the top-left corner, and a frame that put a box under
+    // it would hide the first thing the story says. Fit measures the sentence
+    // instead of guessing its height.
+    const top = pad + legend;
+    const k = Math.min(
+      (width - pad * 2) / b.w,
+      (height - top - pad) / b.h,
+      1.35,
+    );
     scale = k;
     tx = (width - b.w * k) / 2 - b.x * k;
-    ty = (height - b.h * k) / 2 - b.y * k;
+    ty = top + (height - top - pad - b.h * k) / 2 - b.y * k;
   }
 
   /** The rectangle around some boxes. */
@@ -89,12 +116,15 @@
   }
 
   $effect(() => {
-    // Reading these registers the dependency; fit on any change of shape.
+    // Reading these registers the dependency; fit on any change of shape,
+    // including a flip to another story, which moves no box and adds none.
+    void data;
     void data.level;
     void data.nodes.length;
     void data.origin;
     void width;
     void height;
+    void legend;
     fit();
   });
 
@@ -182,7 +212,7 @@
   const whenAt = $derived.by(() => {
     const groups = new Map<string, SliceEdge[]>();
     for (const e of data.edges) {
-      if (!e.when) continue;
+      if (!captioned(e)) continue;
       const list = groups.get(e.from) ?? [];
       list.push(e);
       groups.set(e.from, list);
@@ -215,16 +245,39 @@
     const half = PILL_MAX / 2;
     const placed = new Map<string, Pill>();
     const taken: Pill[] = [];
+    // The pill is drawn inside the scaled group, so the edge of the canvas
+    // in layout units is the pane divided by the scale and shifted by the
+    // pan. Clamping against zero instead would push a caption off the right
+    // edge of any picture whose frame does not start at the origin.
+    const left = -tx / scale + half + 6;
+    const right = (width - tx) / scale - half - 6;
     raw.sort((a, b) => a.pill.x - b.pill.x || a.pill.y - b.pill.y);
+    // A caption on a box is worse than no caption: it covers the title it is
+    // sitting on and points at something the sentence is not about. So the
+    // slide also clears the boxes, in the same greedy pass, because moving
+    // off a pill can land on a box and moving off a box can land on a pill.
+    const onBox = (p: Pill) =>
+      data.nodes.find(
+        (n) =>
+          p.x + half > n.x &&
+          p.x - half < n.x + n.w &&
+          p.y + 12 > n.y &&
+          p.y - 12 < n.y + n.h,
+      );
     for (const { key, pill } of raw) {
-      // The pill is drawn inside the scaled group, so the edge of the
-      // canvas in layout units is the pane divided by the scale.
-      const edge = width / scale - half - 6;
-      pill.x = Math.min(Math.max(pill.x, half + 6), Math.max(half + 6, edge));
-      for (let guard = 0; guard < 40; guard++) {
+      pill.x = Math.min(Math.max(pill.x, left), Math.max(left, right));
+      for (let guard = 0; guard < 60; guard++) {
         const hit = taken.find((o) => Math.abs(o.y - pill.y) < PILL_STEP - 2 && Math.abs(o.x - pill.x) < PILL_MAX * 0.8);
-        if (!hit) break;
-        pill.y = hit.y + PILL_STEP;
+        if (hit) {
+          pill.y = hit.y + PILL_STEP;
+          continue;
+        }
+        const box = onBox(pill);
+        if (box) {
+          pill.y = box.y + box.h + 14;
+          continue;
+        }
+        break;
       }
       taken.push(pill);
       placed.set(key, pill);
@@ -269,6 +322,14 @@
    * the picture should say so before a reader traces an arrow to it.
    */
   const off = (id: string) => walking && byId.get(id)?.distance === null;
+  /**
+   * A box that belongs to another story. The feature being read names the
+   * parts it is about, and the rest of the system stays on the map at a
+   * lower weight: a story that removed everything else would teach a reader
+   * that the system is smaller than it is.
+   */
+  const outside = (id: string) => byId.get(id)?.in_feature === false;
+  const lensed = $derived(data.nodes.some((n) => !n.in_feature));
   const originTitle = $derived(data.origin ? (byId.get(data.origin)?.title ?? data.origin) : "");
 
   /** A box nothing points at and which points at nothing is not a step. */
@@ -297,11 +358,15 @@
   <!-- One line, and only when there is something to explain. A dashed
        arrow has always meant "not always taken"; nothing said so. -->
   {#if walking}
-    <p class="legend">
-      Ranked by distance from <strong>{originTitle}</strong>. The boxes it cannot reach are not on the way.
+    <p class="legend" bind:clientHeight={legend}>
+      Ranked by distance from <strong>{originTitle}</strong>. The boxes it cannot reach are not on the way{#if lensed}, and the pale ones belong to another story{/if}.
+    </p>
+  {:else if lensed}
+    <p class="legend" bind:clientHeight={legend}>
+      Pale boxes belong to another story. Click one to read it, or pick a different story in the header.
     </p>
   {:else if conditions > 0}
-    <p class="legend">
+    <p class="legend" bind:clientHeight={legend}>
       A dashed arrow carries a condition. Click the pill to read why.
     </p>
   {/if}
@@ -323,6 +388,7 @@
           class="node"
           class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
           class:off={off(n.id)}
+          class:outside={outside(n.id)}
           class:selected={selected === n.id}
           role="button"
           tabindex="0"
@@ -386,6 +452,7 @@
               class="edge"
               class:dim={hot !== null && !isHot}
               class:off={off(e.from) || off(e.to)}
+              class:outside={outside(e.from) || outside(e.to)}
               class:hot={isHot}
               class:conditional={Boolean(e.when)}
               d={edgePath(from, to)}
@@ -424,6 +491,7 @@
           class="node"
           class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
           class:off={off(n.id)}
+          class:outside={outside(n.id)}
           class:selected={selected === n.id}
           class:lonely
           style:--dom={layout === "flow" && n.depth > 1
@@ -484,6 +552,7 @@
             class="when-pill"
             class:dim={hot !== null && !isHot}
             class:story={when.story}
+            class:outside={outside(e.from) || outside(e.to)}
             transform="translate({when.x},{when.y})"
             role={when.story ? "button" : "group"}
             tabindex={when.story ? 0 : -1}
@@ -643,6 +712,14 @@
   .node.off,
   .edge.off {
     opacity: 0.24;
+  }
+  /* Not in the story being read. Same weight as a dimmed neighbour: both
+     mean "not what you are reading now", and a third shade of pale would
+     ask a reader to hold a legend in their head. */
+  .node.outside,
+  .edge.outside,
+  .when-pill.outside {
+    opacity: 0.4;
   }
 
   .hull {

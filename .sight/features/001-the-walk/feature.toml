@@ -1,0 +1,7 @@
+schema = 1
+id = "001-the-walk"
+kind = "feature"
+title = "The walk"
+objective = "Let a reader start the picture at a place they care about, so the map answers what this does instead of what the machine does."
+status = "shipped"
+created = 2026-12-02

@@ -1,0 +1,89 @@
+schema = 1
+
+[[nodes]]
+id = "web.app"
+state = "changed"
+beat = "01-the-question"
+
+[[nodes]]
+id = "web.flow"
+state = "changed"
+beat = "01-the-question"
+
+[[nodes]]
+id = "core.model"
+state = "changed"
+beat = "02-two-starts"
+
+[[nodes]]
+id = "core.load"
+state = "changed"
+beat = "02-two-starts"
+
+[[nodes]]
+id = "core.layout-flow"
+state = "changed"
+beat = "03-distance"
+
+[[nodes]]
+id = "core.slice"
+state = "changed"
+beat = "03-distance"
+
+[[nodes]]
+id = "web.nav"
+state = "changed"
+beat = "04-the-address"
+
+[[nodes]]
+id = "cli.serve"
+state = "changed"
+beat = "04-the-address"
+
+[[edges]]
+from = "core.load"
+to = "core.model"
+kind = "reads"
+when = "When the bundle names a walk"
+id = "two-starts"
+label = "entry and root, both node ids"
+
+[[edges]]
+from = "web.flow"
+to = "core.slice"
+kind = "reads"
+when = "When the window draws a picture"
+id = "one-answer"
+label = "distance rides on the slice"
+
+[[edges]]
+from = "core.slice"
+to = "core.layout-flow"
+kind = "feeds"
+when = "When the reader asks to walk"
+id = "hops"
+label = "rank becomes hop distance"
+
+[[edges]]
+from = "core.model"
+to = "core.slice"
+kind = "feeds"
+when = "When the origin is coarser than the level"
+id = "promote"
+label = "the deepest box that contains it"
+
+[[edges]]
+from = "web.nav"
+to = "web.app"
+kind = "informs"
+when = "When the address names a start"
+id = "address-is-the-subject"
+label = "from is part of the subject"
+
+[[edges]]
+from = "cli.serve"
+to = "core.slice"
+kind = "asks"
+when = "When a request carries from"
+id = "same-question"
+label = "the flag and the URL ask one thing"

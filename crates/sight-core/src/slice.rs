@@ -53,6 +53,11 @@ pub struct SliceNode {
     /// Hops from the walk's origin, when the slice was asked for one. `None`
     /// means the picture is the pipeline, not a walk.
     pub distance: Option<u32>,
+    /// This box is part of the story the reader chose. False means the box
+    /// belongs to another feature, and the view dims it rather than hiding
+    /// it, because a story that removes the rest of the system teaches a
+    /// reader that the system is smaller than it is.
+    pub in_feature: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -238,6 +243,25 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
         );
     }
 
+    // Which boxes the chosen feature touches. A feature names the nodes it
+    // talks about, and a box is in the story when it is one of them or holds
+    // one of them: at level one the story's nodes are inside domain boxes,
+    // and a domain that contains a character belongs to the cast.
+    let touched: Option<std::collections::HashSet<String>> = req.map.map(|map| {
+        let mut set = std::collections::HashSet::new();
+        for node in &map.nodes {
+            let mut id = node.id.as_str();
+            loop {
+                set.insert(id.to_string());
+                match id.rfind('.') {
+                    Some(cut) => id = &id[..cut],
+                    None => break,
+                }
+            }
+        }
+        set
+    });
+
     let mut nodes = Vec::with_capacity(coarse.nodes.len());
     for &i in &coarse.nodes {
         let id = idx.name(i).to_string();
@@ -260,6 +284,7 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
             y: area.y,
             w: area.w,
             h: area.h,
+            in_feature: touched.as_ref().is_none_or(|set| set.contains(&id)),
             id,
             path: idx.path(i).to_string(),
             distance: placement.distance.get(&i).copied(),

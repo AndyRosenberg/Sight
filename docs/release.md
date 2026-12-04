@@ -56,3 +56,5 @@ Editing is in 1.0, because reading a story and being unable to fix the code it d
 `v0.1.0` when every box in 0.1 is ticked. The format is at `schema = 1` from that tag and does not change without a `sight migrate`, which is itself reviewed like code.
 
 A patch release may add an optional key or an optional file. `v0.1.1` added `[walk]` to `workspace.toml` and `feature.toml`, and taught the loader to read the `started_unix` that the app had been writing all along. Both are additive: a bundle written for 0.1.0 opens in 0.1.1 unchanged, and one written for 0.1.1 opens in 0.1.0 with a warning naming the key the older version does not read. `schema` stays at 1, because nothing that was valid became invalid.
+
+`v0.1.2` added no key and no file at all. A feature's map was always the list of parts its story is about; the app only now reads it as that, so an old bundle gains the reading without an edit.

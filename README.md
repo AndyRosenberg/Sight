@@ -8,7 +8,7 @@ See the shape of the code before you read it.
 
 Sight is a desktop workspace for understanding a codebase at three layers: a visual map of the system, the story of why it is shaped that way, and the source itself. The map is the front door. Narratives live in `.sight/` as plain files beside the code — not as comments inside it. While an agent works, the map updates live and decisions surface as files.
 
-Status: `0.1.1`, and it runs. The desktop app opens a repository, draws the system as a pipeline or as a walk from a start you choose, and drills from a box to its story to the code underneath — where you can edit and save, and the app refuses to overwrite a file that moved while you were reading it.
+Status: `0.1.2`, and it runs. The desktop app opens a repository, draws the system as a pipeline or as a walk from a start you choose, lists every story the bundle tells and lights the one you pick, and drills from a box to its story to the code underneath — where you can edit and save, and the app refuses to overwrite a file that moved while you were reading it.
 
 ## What it looks like
 
@@ -19,6 +19,10 @@ The map is a pipeline: data enters at the top and every column is a later moment
 The pipeline answers "what happens next". It does not answer "what does *this* do", because its beginning is the beginning of the machine and not the beginning of your question. So a bundle can name a walk — the click a person takes, and the table everything is stored in — and the picture ranks itself by distance from that start instead. Boxes it cannot reach stay on the page, dimmed: a filter hides, a walk ranks.
 
 ![The same system read from the click](docs/images/walk.png)
+
+A bundle usually tells more than one story, and the header names the one you are reading. Picking another lights the parts it is about and leaves the rest of the system on the page at a lower weight — dimmed, never hidden, because a picture that removes the other four domains teaches a reader that the system is smaller than it is. With no story picked, the map is the whole system: every box lit, no change marked. A change only exists relative to a story, so nothing claims to be new until you choose one.
+
+![The header lists the stories, and the chosen one lights its cast](docs/images/stories.png)
 
 Click a box and its story opens beside the map. The story says why the shape is that shape; the anchors at the bottom are the files that make it true.
 
