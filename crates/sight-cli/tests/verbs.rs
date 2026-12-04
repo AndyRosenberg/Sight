@@ -153,3 +153,12 @@ fn a_bundle_with_no_walk_says_so_instead_of_drawing_nothing() {
     assert!(!ok, "{text}");
     assert!(text.contains("declares no walk"), "{text}");
 }
+
+#[test]
+fn version_answers_the_first_question_after_a_download() {
+    let f = Fixture::new("version");
+    let (ok, text) = run(f.repo(), &["--version"]);
+    assert!(ok, "{text}");
+    assert!(text.starts_with("sight "), "{text}");
+    assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
+}

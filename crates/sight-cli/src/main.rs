@@ -20,6 +20,12 @@ fn main() {
         help();
         return;
     }
+    // "Which binary do I have?" is the first question after a download, and
+    // a version that only appears in the release notes cannot answer it.
+    if matches!(args[0].as_str(), "--version" | "-V" | "version") {
+        println!("sight {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
 
     let flags = Flags::parse(&args[1..]);
     // A bare word is the bundle path; `--path` is the explicit spelling.
@@ -106,6 +112,7 @@ fn help() {
   sight session show [id]         the story of how it went
   sight session diff [id]         files changed since the session began
   sight spec                      the agent contract, as an agent reads it
+  sight --version                 which build this is
 
 Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --print  --path PATH
        --actor NAME  --title TEXT  --closure  --strict  --from ID|entry|root
