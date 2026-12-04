@@ -21,3 +21,7 @@ edge_kinds = [
   "proposes", "applies", "informs", "loads",
   "triggers", "gates", "parameterizes",
 ]
+
+[walk]
+entry = "web.flow"
+root = "workspace.folder"

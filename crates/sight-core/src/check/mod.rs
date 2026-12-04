@@ -56,6 +56,8 @@ pub fn check(ws: &Workspace) -> Vec<Diagnostic> {
         .map(String::as_str)
         .collect();
 
+    workspace_keys(ws, &mut out);
+    walks(ws, &mut out);
     node_identity(ws, &mut out);
     anchors(ws, &mut out);
     facts(ws, &mut out);
@@ -73,6 +75,53 @@ pub fn check(ws: &Workspace) -> Vec<Diagnostic> {
             .then(a.message.cmp(&b.message))
     });
     out
+}
+
+/// A top-level key nothing reads.
+///
+/// `init` once wrote `[budgets]` and a top-level `roots`, and the loader read
+/// neither, so a fresh workspace lost its roots and its word limits without
+/// saying anything. The file looked right, the app looked right, and the
+/// numbers were defaults.
+fn workspace_keys(ws: &Workspace, out: &mut Vec<Diagnostic>) {
+    for key in &ws.unknown_keys {
+        let where_it_goes = match key.as_str() {
+            "roots" | "ignore" => "under `[code]`",
+            "budgets" => "as `[narrative] max_words_*` and `[coverage] min`",
+            _ => "in a table this version reads",
+        };
+        out.push(Diagnostic::warning(
+            "workspace.unknown_key",
+            Some(ws.root.join("workspace.toml")),
+            format!("`{key}` is not a key this version reads; it belongs {where_it_goes}"),
+        ));
+    }
+}
+
+/// A walk that names a place the map does not draw.
+///
+/// `[walk] entry` is what a reader starts from, so a wrong id is not a
+/// typo to be shrugged at: the button appears, the reader presses it, and
+/// the picture rearranges itself around nothing. An error, because the app
+/// cannot honour the instruction.
+fn walks(ws: &Workspace, out: &mut Vec<Diagnostic>) {
+    let mut check_one = |walk: &crate::model::Walk, file: std::path::PathBuf| {
+        for id in walk.ids() {
+            if ws.node(id).is_none() {
+                out.push(Diagnostic::error(
+                    "walk.unknown",
+                    Some(file.clone()),
+                    format!(
+                        "`[walk]` names `{id}`, and there is no node with that id; a walk must start at a place the map draws"
+                    ),
+                ));
+            }
+        }
+    };
+    check_one(&ws.walk, ws.root.join("workspace.toml"));
+    for feature in &ws.features {
+        check_one(&feature.walk, feature.dir.join("feature.toml"));
+    }
 }
 
 fn node_identity(ws: &Workspace, out: &mut Vec<Diagnostic>) {
@@ -125,6 +174,11 @@ fn node_identity(ws: &Workspace, out: &mut Vec<Diagnostic>) {
 }
 
 fn anchors(ws: &Workspace, out: &mut Vec<Diagnostic>) {
+    // One read per file: a module can carry six anchors and the file does
+    // not change while we are looking at it.
+    let mut texts: std::collections::HashMap<std::path::PathBuf, Option<String>> =
+        std::collections::HashMap::new();
+
     for node in &ws.nodes {
         let file = ws.root.join(&node.dir).join("node.toml");
         // A domain is a grouping, not an artifact. Its evidence is its
@@ -147,6 +201,21 @@ fn anchors(ws: &Workspace, out: &mut Vec<Diagnostic>) {
                     ));
                 }
             }
+            // The app refuses to open anything outside the workspace, so a
+            // bundle that anchors outside it is green in the checker and
+            // blank in the window. The checker takes the app's side.
+            if crate::anchor::escapes(&anchor.path) {
+                out.push(Diagnostic::error(
+                    "anchor.outside",
+                    Some(file.clone()),
+                    format!(
+                        "`{}` is outside the workspace, so the app cannot open it. Open Sight on a folder that contains both, and anchor from there.",
+                        anchor.path.display()
+                    ),
+                ));
+                continue;
+            }
+
             // A planned anchor is a promise. An unplanned missing one is a lie.
             let exists = ws.repo.join(&anchor.path).exists();
             if !anchor.planned && !exists {
@@ -156,6 +225,36 @@ fn anchors(ws: &Workspace, out: &mut Vec<Diagnostic>) {
                     format!("anchor path missing: {}", anchor.path.display()),
                 ));
             }
+            // A path is half an anchor. The other half is a name, and a
+            // name that is not in the file is an anchor that lands nowhere —
+            // the reader clicks and the pane opens at line one, which looks
+            // like a bug in the app rather than a typo in the bundle.
+            if !anchor.planned && exists {
+                if let Some(symbol) = &anchor.symbol {
+                    let (kind, _) = crate::anchor::split(symbol);
+                    // `decl:` names a shape rather than a word, and its rule
+                    // belongs to the format. Guessing here would contradict
+                    // `docs/protocol.md`.
+                    if kind != "decl" {
+                        let text = texts.entry(anchor.path.clone()).or_insert_with(|| {
+                            std::fs::read_to_string(ws.repo.join(&anchor.path)).ok()
+                        });
+                        if let Some(text) = text {
+                            if crate::anchor::find(text, symbol).is_none() {
+                                out.push(Diagnostic::warning(
+                                    "anchor.symbol",
+                                    Some(file.clone()),
+                                    format!(
+                                        "no `{symbol}` in `{}`. Rename the symbol, point the anchor at the line, or set planned = true.",
+                                        anchor.path.display()
+                                    ),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+
             // The other half of the same promise: a plan the code has since
             // overtaken. Warning rather than error, because the file may
             // exist for an unrelated reason, but it is worth a look — a
@@ -486,6 +585,21 @@ fn voice(cond: &str) -> Option<String> {
 }
 
 fn edge_attributes(edge: &crate::model::Edge, file: &Path, out: &mut Vec<Diagnostic>) {
+    // A condition is the most interesting thing an arrow can carry, so an
+    // unexplained one is the most expensive thing to leave bare: the reader
+    // sees a branch and has nowhere to go. A 102-edge map shipped 31 of
+    // these before a person noticed.
+    if edge.when.is_some() && edge.story.is_none() {
+        out.push(Diagnostic::warning(
+            "edge.when_no_story",
+            Some(file.to_path_buf()),
+            format!(
+                "{} -> {} has a condition but no story. Name the edge with `id` and write `edges/<id>.md`: why the condition, what decides it, what happens otherwise.",
+                edge.from, edge.to
+            ),
+        ));
+    }
+
     if let Some(cond) = &edge.when {
         let words = cond.split_whitespace().count();
         if cond.trim().is_empty() {

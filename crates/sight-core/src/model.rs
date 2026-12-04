@@ -313,10 +313,43 @@ pub struct Feature {
     pub dir: PathBuf,
     pub map: Option<MapGraph>,
     pub layout: Layout,
+    pub walk: Walk,
     pub has_story: bool,
     pub beats: Vec<String>,
     pub views: Vec<ViewFile>,
     pub decisions: Vec<Decision>,
+}
+
+/// Where a story starts.
+///
+/// A flow ranks nodes by how far the data has travelled, which answers
+/// "what happens next" but not "why am I looking at this". A walk names a
+/// place to start and ranks by distance from it, so the same picture can be
+/// read from either end: from the click a person makes, which is where the
+/// story begins for a reader, or from the table everything is stored in,
+/// which is where it begins for the model. Both are node ids, because a
+/// start has to be a place the map already draws.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Walk {
+    /// The user's action: where a story begins for a reader.
+    pub entry: Option<String>,
+    /// The atomic thing everything else is made of: where a story begins
+    /// for the model.
+    pub root: Option<String>,
+}
+
+impl Walk {
+    pub fn is_empty(&self) -> bool {
+        self.entry.is_none() && self.root.is_none()
+    }
+
+    /// Every id the walk names, so a caller can check them all.
+    pub fn ids(&self) -> Vec<&str> {
+        [self.entry.as_deref(), self.root.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -554,10 +587,16 @@ pub struct Workspace {
     pub ignore: Vec<String>,
     pub budgets: Budgets,
     pub vocabulary: Vocabulary,
+    pub walk: Walk,
     pub nodes: Vec<Node>,
     pub features: Vec<Feature>,
     pub sessions: Vec<Session>,
     pub diagnostics: Vec<Diagnostic>,
+    /// Top-level keys in `workspace.toml` that nothing reads. Recorded by
+    /// the loader, judged by the checker: a key nobody reads is a setting
+    /// that silently did nothing, and that is a bug the file cannot show.
+    #[serde(skip)]
+    pub unknown_keys: Vec<String>,
 }
 
 impl Workspace {

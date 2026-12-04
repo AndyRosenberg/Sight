@@ -77,18 +77,30 @@ min = 0.90
 edge_kinds = ["owns", "calls", "triggers", "gates", "parameterizes"]
 ignored_env = ["CI", "HOME"]   # names the env-var coverage check skips
 
-# Optional. Compose stays disabled when absent.
-[agent]
-command = "pi"
-args = ["-p"]
-stdin = "brief"
+[walk]
+entry = "web.flow"             # the user's action: where a story begins
+root = "workspace.folder"      # the atom everything is made of
 ```
 
 - `schema` is required and gates migrations.
 - `code.roots` bounds anchor resolution and coverage scans.
 - `narrative` budgets are hard caps enforced by `sight check`.
 - `vocabulary.edge_kinds` is the allowlist for every map. `vocabulary.ignored_env` lists environment variables the coverage check does not require a `config` node for.
-- `agent` is only read after the user approves the command for this workspace.
+- A key this version does not read is a warning, not a silent no-op (`workspace.unknown_key`).
+- `walk` names two places to start reading, and both are node ids. `entry` is the action a person takes — the click, the request, the keystroke — and `root` is the atomic thing everything else is built from, such as the table or the folder. A picture ranked from a start reads as a story; ranked from the beginning of the pipeline it reads as a machine. A walk that names a node the bundle does not have is an error (`walk.unknown`), because a start the map cannot draw is a button that rearranges the picture around nothing.
+
+### Two repositories, one map
+
+A feature that spans a Rails backend and a Next.js frontend is one map, and the bundle belongs to the folder that holds both:
+
+```text
+app/
+├── .sight/            # one bundle for the pair
+├── backend/           # rails
+└── frontend/          # next
+```
+
+`code.roots` lists both folders, and every anchor starts with its repository folder: `backend/app/models/user.rb`, `frontend/components/checkout.tsx`. The app opens the parent, so both resolve, and the map can show the request crossing from one to the other. Anchors that climb out with `../` are an error, because the window it was given cannot open them.
 
 ## `node.toml`
 
@@ -108,7 +120,7 @@ lines = [42, 118]
 
 - `kind`: `domain`, `module`, `class`, `function`, `type`, `variable`, `constant`, `field`, `job`, `script`, `service`, `config`, `secret`, or `flag`. See [the runtime surface](actors.md) for the six non-code kinds.
 - `summary`: one factual sentence. The narrative belongs in `story.md`.
-- `anchors`: at least one for every kind except `domain`. A domain is a grouping, not an artifact, so its evidence is its children and its `map.toml`; pointing it at one file would claim the domain is that file. A domain may still carry anchors when it also names a document. A `service` may anchor at the config that names it instead of at a client module.
+- `anchors`: at least one for every kind except `domain`. A domain is a grouping, not an artifact, so its evidence is its children and its `map.toml`; pointing it at one file would claim the domain is that file. A domain may still carry anchors when it also names a document. A `service` may anchor at the config that names it instead of at a client module. Anchors never leave the workspace: an anchor is a promise that clicking it opens something, and the window cannot open a file outside the folder it was given.
 - `symbol` is preferred. Without it, the anchor is file-level.
 - `symbol` may be a plain name or a typed selector: `path#kind:Symbol`. Canonical examples: `src/models/user.rb#method:User.save`, `src/models/user.rb#field:User.email`, `src/models/user.rb#constant:User.MAX_LOGIN_ATTEMPTS`.
 - `kind` in the anchor is one of `class`, `function`, `method`, `type`, `variable`, `constant`, `field`, `module`, `decl`. Without it, the resolver returns the best match and reports ambiguity if there are several.
@@ -163,6 +175,16 @@ path = "crates/sight-core/src/workspace.rs"
 - `objective` is one sentence. The full arc belongs in `story.md`.
 - `base` and `head` are git refs used for diff and coverage. They may be omitted for a design-only feature.
 - Feature-level anchors cover files that are part of the change but do not belong to a node.
+- A feature may carry its own `[walk]`, and it wins over the workspace's, because a feature is a smaller story with a smaller start. Same two keys, same rule about ids.
+
+## `walk` in a feature
+
+```toml
+[walk]
+entry = "editor.buffer"
+```
+
+The keys mean what they mean in `workspace.toml`. A feature that names no walk inherits the workspace's.
 
 ## `map.toml`
 
@@ -261,6 +283,7 @@ feature = "000-base-editor"  # optional
 started_unix = 1780000000
 ```
 
+- `started_unix` is when the session began. The app reads the day off it and nothing else; a hand-written bundle may write `started = "2026-12-03"` instead.
 - `base` is the whole scoping mechanism. What the session changed is `git diff <base>`; there is no bookkeeping to fall out of step, and no watcher.
 - At most one session may be `active`. "What is this change part of" has one answer (`session.multiple_active`).
 - A closed session with no `story.md` is a warning (`session.no_story`), because a session with no story is a branch name.
@@ -380,7 +403,9 @@ Errors fail `sight check`. Warnings fail only with `--strict` (used in CI).
 - Missing or unknown `schema`.
 - Duplicate node or feature id.
 - Node id does not match its folder path.
-- Anchor path missing or outside `code.roots` (unless `planned = true`).
+- Anchor path missing (unless `planned = true`).
+- Anchor path leaves the workspace (`anchor.outside`). The app refuses to open it, so a bundle that anchors at `../other-repo/x.rb` is green here and blank in the window. Put `.sight/` in the folder that contains both repositories and start each anchor with its repository folder.
+- A node has no `story.md` (`node.story`). Every node needs one, domains included: a box a reader can click has to say something.
 - Map references an unknown node.
 - Unknown edge kind.
 - Unknown feature `kind`.
@@ -396,10 +421,12 @@ Errors fail `sight check`. Warnings fail only with `--strict` (used in CI).
 - A story opens with a formula that could open any other document (`prose.buries`).
 - A named edge has no `edges/<id>.md` (`edge.no_story`).
 - More than one session is `active` (`session.multiple_active`).
+- `[walk]` names a node the bundle does not have (`walk.unknown`).
 
 **Warnings**
-- Code-backed node has no story.
-- Anchor symbol not found in the file (unless `planned = true`).
+- No symbol of that name in the anchor's file (`anchor.symbol`). Best effort, by the same rule the code pane uses to find the line; `planned = true` silences it, and so does `decl:`, whose rule belongs to the format.
+- A `when` with no story behind it (`edge.when_no_story`). Name the edge with `id` and write `edges/<id>.md`.
+- A top-level key in `workspace.toml` that this version does not read (`workspace.unknown_key`). A setting that silently did nothing.
 - Orphan node: not reachable from any feature or domain map.
 - Domain map contains a node outside that domain. Edges may cross domains; nodes may not.
 - Feature has no `objective` while status is `in_progress` or later.

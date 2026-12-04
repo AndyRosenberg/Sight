@@ -1,5 +1,6 @@
 //! Sight's model, index, coarsening, slicing, and check.
 
+pub mod anchor;
 pub mod api;
 pub mod brief;
 pub mod check;
@@ -10,6 +11,7 @@ pub mod level;
 pub mod load;
 pub mod model;
 pub mod slice;
+pub mod time;
 
 pub use model::*;
 

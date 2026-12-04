@@ -180,6 +180,7 @@ fn route(method: &str, path: &str, query: &str, body: &[u8], root: &Path) -> Res
                 feature: q.get("feature"),
                 limit: q.get("limit").and_then(|v| v.parse().ok()),
                 layout: q.get("layout"),
+                from: q.get("from"),
             },
         )?)?,
         "/api/node" => {

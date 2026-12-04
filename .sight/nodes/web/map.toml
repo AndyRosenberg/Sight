@@ -66,4 +66,22 @@ label = "when the session tab is open"
 from = "web.flow"
 to = "web.edge-pane"
 kind = "selects"
-label = "a click on the stroke"
+id = "pill-click"
+label = "a click on the stroke or the pill"
+when = "When the arrow carries a story"
+
+[[edges]]
+from = "web.bridge"
+to = "shell.app"
+kind = "calls"
+id = "ipc"
+label = "one command per question"
+when = "When the window is the app"
+
+[[edges]]
+from = "web.bridge"
+to = "cli.serve"
+kind = "calls"
+id = "http"
+label = "the same questions over HTTP"
+when = "When the page is in a browser"

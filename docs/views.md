@@ -51,6 +51,16 @@ The breadcrumb keeps the path: `000-base-editor / editor.buffer / Buffer#save`. 
 
 In live mode, the open view updates as the agent writes. A new node fades in; a changed edge pulses once; a decision badge appears on the node it blocks.
 
+### The address bar
+
+The URL is the subject, so every place in the app has one, and a link is a place:
+
+```text
+?level=3&scope=core&node=core.check&view=flow&pane=story&layout=flow&edge=core.check|ops.check|triggers&session=002-the-download
+```
+
+`from` is a node id, and it turns the picture into a walk: rank becomes distance from that node. `level` and `scope` say how deep and where. `node` is what is selected, `edge` is `from|to|kind` when the subject is a connection. `pane` says which of the three readings is open, and `session` says which session the session pane is showing — only while that pane is open, because the pane you are not reading is not part of where you are. Back and forward are the browser's, and nothing keeps a second stack that could disagree with the bar.
+
 ## The view contract
 
 A view is an optional TOML file beside the thing it projects:
@@ -93,6 +103,14 @@ Layout stays separate. `layout.toml` positions a `flow` view and is ignored by v
 ### `flow` (v1)
 
 A directed graph of the feature or domain. Nodes are modules, classes, functions, types, variables, and externals. Edges are calls, reads, writes, ownership, and the rest of the vocabulary.
+
+The flow ranks by pipeline order by default: a node sits one row below its furthest input, so the page reads as the order of events. A **walk** replaces that rank with distance from a start the bundle names, which is what makes the picture a story about one place rather than a diagram of the whole machine. See [0017](decisions/0017-walks.md).
+
+```bash
+sight view flow --from entry    # rank by hops from the walk's entry
+sight view flow --from root     # ... or from the atomic thing
+sight view flow --from core.load
+```
 
 Visual grammar:
 

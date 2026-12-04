@@ -27,6 +27,9 @@ pub struct WorkspaceInfo {
     pub nodes: usize,
     pub domains: usize,
     pub features: Vec<FeatureInfo>,
+    /// The workspace's own walk, when it names one. A feature may override
+    /// it, because a feature is a smaller story with a smaller start.
+    pub walk: crate::model::Walk,
     pub diagnostics: Vec<crate::model::Diagnostic>,
     pub errors: usize,
 }
@@ -37,6 +40,7 @@ pub struct FeatureInfo {
     pub title: String,
     pub objective: Option<String>,
     pub status: String,
+    pub walk: crate::model::Walk,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,6 +80,10 @@ pub struct AnchorRef {
     pub symbol: Option<String>,
     pub planned: bool,
     pub lines: Option<[u32; 2]>,
+    /// Where the symbol actually is, found by the same rule the checker
+    /// uses. One answer for both, because a checker that passes an anchor
+    /// the pane cannot land on is the bug this field exists to stop.
+    pub line: Option<u32>,
 }
 
 /// One connection, with whatever the map said about it.
@@ -142,6 +150,8 @@ pub struct SliceQuery {
     pub limit: Option<usize>,
     /// `flow` (default) or `structure`.
     pub layout: Option<String>,
+    /// A node id to walk from. Rank becomes hop distance, undirected.
+    pub from: Option<String>,
 }
 
 pub fn edge(repo: &Path, from: &str, to: &str, kind: &str) -> Result<Option<EdgeDetail>> {
@@ -378,8 +388,10 @@ pub fn workspace(repo: &Path) -> Result<WorkspaceInfo> {
                 title: f.title.clone(),
                 objective: Some(f.objective.clone()).filter(|s| !s.is_empty()),
                 status: f.status.clone(),
+                walk: f.walk.clone(),
             })
             .collect(),
+        walk: ws.walk.clone(),
         diagnostics: ws.diagnostics.clone(),
         errors,
     })
@@ -421,6 +433,7 @@ pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
             .as_deref()
             .and_then(crate::layout::Mode::parse)
             .unwrap_or_default(),
+        from: query.from.as_deref(),
         ..Request::default()
     };
     Ok(slice::build(&index, &req))
@@ -455,6 +468,14 @@ pub fn node(repo: &Path, id: &str) -> Result<NodeDetail> {
             .iter()
             .map(|a| AnchorRef {
                 path: a.path.display().to_string(),
+                line: a
+                    .symbol
+                    .as_deref()
+                    .filter(|_| !a.planned)
+                    .and_then(|symbol| {
+                        let text = std::fs::read_to_string(ws.repo.join(&a.path)).ok()?;
+                        crate::anchor::find(&text, symbol)
+                    }),
                 symbol: a.symbol.clone(),
                 planned: a.planned,
                 lines: a.lines,

@@ -86,6 +86,19 @@ pub fn load(root: impl AsRef<Path>) -> Result<Loaded> {
         workspace.vocabulary.edge_kinds = string_array(v.get("edge_kinds"));
         workspace.vocabulary.ignored_env = string_array(v.get("ignored_env"));
     }
+    workspace.walk = parse_walk(ws_toml.get("walk"));
+
+    // A key this version does not read is a setting that did nothing. It
+    // cannot be an error — a newer file opened by an older app is a normal
+    // thing to do — but it must not pass in silence either.
+    for key in ws_toml.keys() {
+        if !KNOWN_WORKSPACE_KEYS.contains(&key.as_str()) {
+            workspace.unknown_keys.push(key.clone());
+        }
+    }
+    // The toml crate hands keys back in its own order; a warning list that
+    // reshuffles between runs is a diff nobody can read.
+    workspace.unknown_keys.sort();
 
     workspace.nodes = load_nodes(&bundle, &mut out.failures);
     workspace.features = load_features(&bundle, &mut out.failures);
@@ -94,6 +107,36 @@ pub fn load(root: impl AsRef<Path>) -> Result<Loaded> {
 
     out.workspace = workspace;
     Ok(out)
+}
+
+/// Every key `workspace.toml` may carry at the top. A table counts once.
+const KNOWN_WORKSPACE_KEYS: [&str; 7] = [
+    "schema",
+    "name",
+    "code",
+    "narrative",
+    "coverage",
+    "vocabulary",
+    "walk",
+];
+
+/// A `[walk]` table, from wherever it was found. Two keys, both node ids.
+fn parse_walk(value: Option<&toml::Value>) -> Walk {
+    let Some(table) = value.and_then(|v| v.as_table()) else {
+        return Walk::default();
+    };
+    let id = |key: &str| {
+        table
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    Walk {
+        entry: id("entry"),
+        root: id("root"),
+    }
 }
 
 fn load_nodes(bundle: &Path, failures: &mut Vec<ParseFailure>) -> Vec<Node> {
@@ -278,6 +321,8 @@ fn parse_feature(file: &Path, dir: &Path) -> Result<Feature> {
         objective: String,
         #[serde(default)]
         status: String,
+        #[serde(default)]
+        walk: Option<toml::Value>,
     }
 
     let text = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
@@ -309,6 +354,7 @@ fn parse_feature(file: &Path, dir: &Path) -> Result<Feature> {
         dir: dir.to_path_buf(),
         map,
         layout,
+        walk: parse_walk(parsed.walk.as_ref()),
         has_story: dir.join("story.md").is_file(),
         beats,
         views,
@@ -529,7 +575,14 @@ fn parse_session(file: &Path, dir: &Path) -> Result<Session> {
         id,
         status,
         actor: get("actor"),
-        started: get("started"),
+        // `session start` writes a unix timestamp; a hand-written bundle
+        // may write the day directly. Both end up as a date, because a date
+        // is the only thing anybody reads off it.
+        started: get("started").or_else(|| {
+            toml.get("started_unix")
+                .and_then(|v| v.as_integer())
+                .map(crate::time::date)
+        }),
         base: get("base"),
         feature: get("feature"),
         dir: dir.to_path_buf(),

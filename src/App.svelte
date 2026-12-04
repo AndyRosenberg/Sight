@@ -13,6 +13,7 @@
   import Cli from "./lib/panes/Cli.svelte";
   import Edge from "./lib/panes/Edge.svelte";
   import Session from "./lib/panes/Session.svelte";
+  import SessionPicker from "./lib/panes/SessionPicker.svelte";
   import type { EdgeDetail, SessionInfo } from "./lib/bridge";
 
   type View = "flow" | "dsm" | "outline";
@@ -24,7 +25,7 @@
   let detail = $state<NodeDetail | null>(null);
   let file = $state<Buffer | null>(null);
   /** The anchor the reader clicked in a story, which outranks the node's own. */
-  let opened = $state<{ path: string; symbol: string | null } | null>(null);
+  let opened = $state<{ path: string; symbol: string | null; line?: number | null } | null>(null);
   let error = $state<string | null>(null);
 
   let view = $state<View>("flow");
@@ -45,6 +46,8 @@
   /** Every session in the bundle; the active one gets a chip in the header. */
   let sessions = $state<SessionInfo[]>([]);
   let openSession = $state<string | null>(null);
+  /** The node the walk starts from, when the picture is a walk. */
+  let from = $state<string | null>(null);
 
   /** The pane can be wide, but never wider than the window can pay for. */
   function setPaneWidth(next: number) {
@@ -72,6 +75,20 @@
     window.addEventListener("pointerup", stop);
   }
 
+  /** The walk this picture can be read along. A feature names its own when
+   *  it has one, because a feature is a smaller story with a smaller start. */
+  const walk = $derived.by(() => {
+    const own = info?.features[0]?.walk;
+    if (own && (own.entry || own.root)) return own;
+    return info?.walk ?? { entry: null, root: null };
+  });
+
+  /** Press the same start again to go back to the pipeline. */
+  function walkFrom(id: string | null) {
+    if (!id) return;
+    apply({ ...subject, from: from === id ? null : id }, true);
+  }
+
   const activeSession = $derived(sessions.find((s) => s.status === "active") ?? null);
   const session = $derived(sessions.find((s) => s.id === openSession) ?? null);
 
@@ -84,6 +101,8 @@
     pane,
     layout,
     edge: edgeKey,
+    session: openSession,
+    from,
   });
   /** Node ids the filter bar matched, or null when nothing is filtered. */
   let match = $state<Set<string> | null>(null);
@@ -107,12 +126,17 @@
       view = start.view;
       pane = start.pane;
       layout = start.layout;
+      from = start.from;
 
       info = await api.workspace();
       rows = await api.levels();
       sessions = await api.sessions().catch(() => []);
+      // The address bar wins: a link to a session opens that session.
       openSession =
-        sessions.find((s) => s.status === "active")?.id ?? sessions[sessions.length - 1]?.id ?? null;
+        (start.session && sessions.some((s) => s.id === start.session) ? start.session : null) ??
+        sessions.find((s) => s.status === "active")?.id ??
+        sessions[sessions.length - 1]?.id ??
+        null;
       await reload();
 
       if (start.edge) {
@@ -179,13 +203,20 @@
   async function apply(next: nav.Subject, push = true) {
     // A node has to be on the page to be read, so asking for one raises
     // the level to where it is drawn rather than selecting an absence.
-    const depth = next.node ? next.node.split(".").length : 0;
+    // A walk does the same: its origin has to be drawn for the walk to
+    // mean anything, so asking for one raises the level to where it lives.
+    const deep = next.from ?? next.node;
+    const depth = deep ? deep.split(".").length : 0;
     next = { ...next, level: Math.max(next.level, depth) };
     level = next.level;
     scope = next.scope;
     view = next.view;
     pane = next.pane;
     layout = next.layout;
+    from = next.from;
+    // Going back to a session link has to land on that session, and
+    // leaving the pane does not forget which one you were reading.
+    if (next.session && next.session !== openSession) openSession = next.session;
     if (next.edge !== edgeKey) {
       edgeKey = next.edge;
       if (next.edge) await readEdge(next.edge, false);
@@ -219,13 +250,14 @@
 
   async function reload() {
     const feature = info?.features[0]?.id;
-    data = await api.slice({ level, feature, scope, layout });
+    data = await api.slice({ level, feature, scope, layout, from });
   }
 
   $effect(() => {
     void level;
     void scope;
     void layout;
+    void from;
     if (info) reload().catch((e) => (error = String(e)));
   });
 
@@ -286,8 +318,8 @@
    */
   const codeTarget = $derived(opened ?? detail?.anchors?.[0] ?? null);
 
-  async function loadFile(path: string, symbol: string | null) {
-    file = await Buffer.open(path, symbol);
+  async function loadFile(path: string, symbol: string | null, line: number | null) {
+    file = await Buffer.open(path, symbol, line);
   }
 
   // The code tab follows the selection, including while it is not the tab
@@ -300,11 +332,17 @@
       return;
     }
     if (file && file.path === target.path && file.symbol === target.symbol) return;
-    void loadFile(target.path, target.symbol ?? null);
+    void loadFile(target.path, target.symbol ?? null, target.line ?? null);
   });
 
-  async function open(path: string, symbol: string | null) {
-    opened = { path, symbol };
+  /** Another session is another place, so it is a navigation. */
+  async function openSessionAt(id: string) {
+    openSession = id;
+    await apply({ ...subject, pane: "session", session: id }, true);
+  }
+
+  async function open(path: string, symbol: string | null, line: number | null = null) {
+    opened = { path, symbol, line };
     await apply({ ...subject, pane: "code" }, false);
   }
 
@@ -443,6 +481,31 @@
       {/if}
       {#if info && info.errors > 0}
         <span class="bad">{info.errors} errors</span>
+      {/if}
+      {#if view === "flow" && (walk.entry || walk.root)}
+        <div
+          class="tabs walk"
+          title="Rank every box by how far it sits from a start. Press the same one again to go back to the pipeline."
+        >
+          {#if walk.entry}
+            <button
+              data-on={from === walk.entry}
+              title="Start at {walk.entry}, the action a person takes"
+              onclick={() => walkFrom(walk.entry)}
+            >
+              from the click
+            </button>
+          {/if}
+          {#if walk.root}
+            <button
+              data-on={from === walk.root}
+              title="Start at {walk.root}, the atom everything else is made of"
+              onclick={() => walkFrom(walk.root)}
+            >
+              from the table
+            </button>
+          {/if}
+        </div>
       {/if}
       {#if view === "flow"}
         <div class="tabs layout" title="How the boxes are arranged">
@@ -594,6 +657,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
         </div>
 
         {#if pane === "session" && session}
+          <SessionPicker {sessions} features={info?.features ?? []} current={session.id} onpick={openSessionAt} />
           <Session {session} />
         {:else if pane === "story" || !file}
           {#if edge}

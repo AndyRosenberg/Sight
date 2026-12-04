@@ -9,7 +9,6 @@
    * state.
    */
   import Editor from "../editor/Editor.svelte";
-  import { findAnchor } from "../editor/anchor";
   import type { Buffer } from "../editor/buffer";
 
   let { buffer }: { buffer: Buffer } = $props();
@@ -19,7 +18,9 @@
   let message = $state<string | null>(null);
   let editor = $state<{ actions: { save: () => void; revert: () => void } } | null>(null);
 
-  const anchorLine = $derived(findAnchor(buffer.baseline, buffer.symbol));
+  // The line comes from the same rule the checker uses, so an anchor that
+  // passes `check` is an anchor this pane can land on.
+  const anchorLine = $derived(buffer.line);
   const lines = $derived(buffer.baseline.split("\n").length);
 
   function onstatus(next: Status, note?: string) {

@@ -45,7 +45,7 @@ pub const ORIGIN: f32 = 48.0;
 /// visibly better, and this runs on every level change.
 const SWEEPS: usize = 4;
 
-pub fn place(idx: &Index, drawn: &[u32], edges: &[(u32, u32)]) -> Placement {
+pub fn place(idx: &Index, drawn: &[u32], edges: &[(u32, u32)], origin: Option<u32>) -> Placement {
     let children = children_of(idx, drawn);
 
     // A container has no step of its own: it is a folder. Drawing it in a
@@ -66,6 +66,7 @@ pub fn place(idx: &Index, drawn: &[u32], edges: &[(u32, u32)]) -> Placement {
         children: HashMap::new(),
         drawn: steps.clone(),
         ranks: HashMap::new(),
+        distance: HashMap::new(),
     };
 
     let index_of: HashMap<u32, usize> = steps
@@ -94,7 +95,23 @@ pub fn place(idx: &Index, drawn: &[u32], edges: &[(u32, u32)]) -> Placement {
         .filter(|arc| !back.contains(arc))
         .collect();
 
-    let rank = rank_by_longest_path(n, &forward);
+    // A walk ranks by distance from where the reader started, not by how
+    // long the longest path is. Both are "how far along", and they answer
+    // different questions: the pipeline asks what happens next, the walk
+    // asks what this click touches first.
+    let mut walk: HashMap<u32, u32> = HashMap::new();
+    let rank = match origin.and_then(|node| index_of.get(&node).copied()) {
+        Some(start) => {
+            let (rank, reached) = rank_by_distance(n, &arcs, start);
+            for (pos, &node) in steps.iter().enumerate() {
+                if let Some(hops) = reached[pos] {
+                    walk.insert(node, hops);
+                }
+            }
+            rank
+        }
+        None => rank_by_longest_path(n, &forward),
+    };
     let columns = order_columns(n, &rank, &forward);
     let placed = position(&columns, n);
 
@@ -103,6 +120,7 @@ pub fn place(idx: &Index, drawn: &[u32], edges: &[(u32, u32)]) -> Placement {
         out.boxes.insert(node, area);
         out.ranks.insert(node, rank[pos]);
     }
+    out.distance = walk;
     out
 }
 
@@ -192,6 +210,62 @@ fn rank_by_longest_path(n: usize, forward: &[(usize, usize)]) -> Vec<u32> {
     rank
 }
 
+/// Hops from the origin, ignoring direction.
+///
+/// The arrows still say which way the call goes; the rank says how far the
+/// consequence has travelled. Direction is dropped because a click's
+/// consequences run both ways — the handler calls a service, and the
+/// service was called by the handler — and a rank that only followed
+/// arrows would put half the story in a trailing column.
+///
+/// Anything the origin cannot reach is not part of the walk. It sits one
+/// rank past the furthest thing that is, so it is visible and clearly
+/// elsewhere rather than mixed in at rank zero.
+fn rank_by_distance(
+    n: usize,
+    arcs: &[(usize, usize)],
+    origin: usize,
+) -> (Vec<u32>, Vec<Option<u32>>) {
+    let mut near: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(a, b) in arcs {
+        near[a].push(b);
+        near[b].push(a);
+    }
+
+    let mut rank = vec![u32::MAX; n];
+    rank[origin] = 0;
+    let mut queue = std::collections::VecDeque::from([origin]);
+    while let Some(node) = queue.pop_front() {
+        for &next in &near[node] {
+            if rank[next] == u32::MAX {
+                rank[next] = rank[node] + 1;
+                queue.push_back(next);
+            }
+        }
+    }
+
+    // The walk is the part that was reached. The rest is the wall: placed
+    // one row past the furthest step, so it is visible and clearly not on
+    // the way, but reported as `None` rather than as a distance, because
+    // "four hops away" would be a lie about a node with no path at all.
+    let farthest = rank
+        .iter()
+        .copied()
+        .filter(|r| *r != u32::MAX)
+        .max()
+        .unwrap_or(0);
+    let reached: Vec<Option<u32>> = rank
+        .iter()
+        .map(|r| if *r == u32::MAX { None } else { Some(*r) })
+        .collect();
+    for r in rank.iter_mut() {
+        if *r == u32::MAX {
+            *r = farthest + 1;
+        }
+    }
+    (rank, reached)
+}
+
 /// Columns of node positions, ordered to keep neighbours near each other.
 fn order_columns(n: usize, rank: &[u32], forward: &[(usize, usize)]) -> Vec<Vec<usize>> {
     let depth = rank.iter().copied().max().unwrap_or(0) as usize + 1;
@@ -278,4 +352,49 @@ fn position(columns: &[Vec<usize>], n: usize) -> Vec<Box2> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rank_by_distance;
+
+    /// 0 → 1 → 2 → 3, plus 4, which nothing touches.
+    fn chain() -> Vec<(usize, usize)> {
+        vec![(0, 1), (1, 2), (2, 3)]
+    }
+
+    #[test]
+    fn distance_counts_hops_both_ways() {
+        // From 2: 1 and 3 are one hop, 0 is two, and 4 is nowhere.
+        let (rank, reached) = rank_by_distance(5, &chain(), 2);
+        assert_eq!(&rank[..4], &[2, 1, 0, 1]);
+        assert_eq!(&reached[..4], &[Some(2), Some(1), Some(0), Some(1)]);
+    }
+
+    #[test]
+    fn an_arrow_pointing_at_the_origin_is_still_one_hop() {
+        // The same chain drawn backwards ranks the same, because a click's
+        // consequences run in both directions.
+        let backwards: Vec<(usize, usize)> = chain().iter().map(|&(a, b)| (b, a)).collect();
+        assert_eq!(
+            rank_by_distance(5, &backwards, 2).0,
+            rank_by_distance(5, &chain(), 2).0
+        );
+    }
+
+    #[test]
+    fn what_the_origin_cannot_reach_sits_past_the_end() {
+        // 4 is unreachable, so it goes one rank past the furthest thing
+        // that is reachable. Rank zero would claim it happens first.
+        let (rank, reached) = rank_by_distance(5, &chain(), 2);
+        assert_eq!(rank[4], 3);
+        // And it is not given a distance: "three hops away" would be a lie
+        // about a node with no path at all.
+        assert_eq!(reached[4], None);
+    }
+
+    #[test]
+    fn the_origin_is_rank_zero() {
+        assert_eq!(rank_by_distance(5, &chain(), 0).0[0], 0);
+    }
 }

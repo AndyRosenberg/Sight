@@ -31,6 +31,13 @@
 
   const byId = $derived(new Map(data.nodes.map((n) => [n.id, n])));
 
+  /** How far apart two conditions leaving the same box are drawn. */
+  const PILL_STEP = 20;
+  /** The widest a condition is allowed to be before it is cut short. */
+  const PILL_MAX = 236;
+  /** The number of conditions on screen, for the legend. */
+  const conditions = $derived(data.edges.filter((e) => e.when).length);
+
   // A node is a neighbour of itself so hover never dims the thing under
   // the cursor.
   const hot = $derived.by(() => {
@@ -46,9 +53,18 @@
     return set;
   });
 
-  /** Fit the whole slice into the pane. Called whenever the shape changes. */
+  /**
+   * Fit the slice into the pane. Called whenever the shape changes.
+   *
+   * A walk fits the walk, not the wall. The boxes the walk cannot reach are
+   * still drawn, but they sit in one row past the end, and framing them too
+   * would shrink the six boxes that are the story to nothing. Fitting is a
+   * viewport choice, not a filter: nothing is removed, and a pan finds the
+   * rest.
+   */
   function fit() {
-    const b = data.bounds;
+    const on = walking ? data.nodes.filter((n) => n.distance !== null) : data.nodes;
+    const b = on.length ? frameOf(on) : data.bounds;
     if (!b.w || !b.h) return;
     const pad = 56;
     const k = Math.min((width - pad * 2) / b.w, (height - pad * 2) / b.h, 1.35);
@@ -57,10 +73,26 @@
     ty = (height - b.h * k) / 2 - b.y * k;
   }
 
+  /** The rectangle around some boxes. */
+  function frameOf(nodes: SliceNode[]) {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const n of nodes) {
+      x0 = Math.min(x0, n.x);
+      y0 = Math.min(y0, n.y);
+      x1 = Math.max(x1, n.x + n.w);
+      y1 = Math.max(y1, n.y + n.h);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
   $effect(() => {
     // Reading these registers the dependency; fit on any change of shape.
     void data.level;
     void data.nodes.length;
+    void data.origin;
     void width;
     void height;
     fit();
@@ -142,6 +174,10 @@
    * the offsets keeps every condition readable, and placing them near the
    * departure says what they are: a condition on leaving, not a name for
    * the box at the other end.
+   *
+   * The step is the pill's height plus a gap, not a number that looked
+   * right: a caption drawn on a line is 10px tall, and five of them fanned
+   * by 13px still touch.
    */
   const whenAt = $derived.by(() => {
     const groups = new Map<string, SliceEdge[]>();
@@ -151,20 +187,47 @@
       list.push(e);
       groups.set(e.from, list);
     }
-    const placed = new Map<string, { x: number; y: number; text: string }>();
+    type Pill = { x: number; y: number; text: string; story: boolean };
+    const raw: { key: string; pill: Pill }[] = [];
     for (const list of groups.values()) {
       list.sort((a, b) => (byId.get(a.to)?.x ?? 0) - (byId.get(b.to)?.x ?? 0));
       list.forEach((e, i) => {
         const from = byId.get(e.from);
         const to = byId.get(e.to);
         if (!from || !to) return;
-        const p = pointOnEdge(from, to, 0.45);
-        placed.set(`${e.from}->${e.to}->${e.kind}`, {
-          x: p.x,
-          y: p.y + (i - (list.length - 1) / 2) * 13,
-          text: e.when,
+        const p = pointOnEdge(from, to, 0.3);
+        raw.push({
+          key: `${e.from}->${e.to}->${e.kind}`,
+          pill: {
+            x: p.x,
+            y: p.y + (i - (list.length - 1) / 2) * PILL_STEP,
+            text: e.when ?? "",
+            story: e.has_story,
+          },
         });
       });
+    }
+
+    // Two sources that meet at the same hub put their captions in the same
+    // place, and fanning per source cannot see that. A greedy pass in
+    // reading order settles it: anything that lands on a pill already
+    // placed slides down until it does not.
+    const half = PILL_MAX / 2;
+    const placed = new Map<string, Pill>();
+    const taken: Pill[] = [];
+    raw.sort((a, b) => a.pill.x - b.pill.x || a.pill.y - b.pill.y);
+    for (const { key, pill } of raw) {
+      // The pill is drawn inside the scaled group, so the edge of the
+      // canvas in layout units is the pane divided by the scale.
+      const edge = width / scale - half - 6;
+      pill.x = Math.min(Math.max(pill.x, half + 6), Math.max(half + 6, edge));
+      for (let guard = 0; guard < 40; guard++) {
+        const hit = taken.find((o) => Math.abs(o.y - pill.y) < PILL_STEP - 2 && Math.abs(o.x - pill.x) < PILL_MAX * 0.8);
+        if (!hit) break;
+        pill.y = hit.y + PILL_STEP;
+      }
+      taken.push(pill);
+      placed.set(key, pill);
     }
     return placed;
   });
@@ -198,6 +261,16 @@
   const domains = $derived([...new Set(data.nodes.map((n) => domainOf(n.id)))].sort());
   const domainHue = (id: string) => DOMAIN_HUES[domains.indexOf(domainOf(id)) % DOMAIN_HUES.length];
 
+  /** True when the picture is a walk: rank is distance from a start. */
+  const walking = $derived(data.origin !== null);
+  /**
+   * A box the walk never reaches. It stays on screen — a map that hides
+   * things teaches a reader to distrust it — but it is not on the way, and
+   * the picture should say so before a reader traces an arrow to it.
+   */
+  const off = (id: string) => walking && byId.get(id)?.distance === null;
+  const originTitle = $derived(data.origin ? (byId.get(data.origin)?.title ?? data.origin) : "");
+
   /** A box nothing points at and which points at nothing is not a step. */
   const linked = $derived.by(() => {
     const set = new Set<string>();
@@ -221,6 +294,17 @@
   role="application"
   aria-label="Architecture flow"
 >
+  <!-- One line, and only when there is something to explain. A dashed
+       arrow has always meant "not always taken"; nothing said so. -->
+  {#if walking}
+    <p class="legend">
+      Ranked by distance from <strong>{originTitle}</strong>. The boxes it cannot reach are not on the way.
+    </p>
+  {:else if conditions > 0}
+    <p class="legend">
+      A dashed arrow carries a condition. Click the pill to read why.
+    </p>
+  {/if}
   <svg {width} {height} style:cursor={dragging ? "grabbing" : "grab"}>
     <defs>
       <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
@@ -238,6 +322,7 @@
         <g
           class="node"
           class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
+          class:off={off(n.id)}
           class:selected={selected === n.id}
           role="button"
           tabindex="0"
@@ -282,7 +367,6 @@
         {#if from && to}
           {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
             (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
-          {@const when = whenAt.get(`${e.from}->${e.to}->${e.kind}`)}
           {@const card = cardinalityMark(e)}
           <g
             class="edge-group"
@@ -301,6 +385,7 @@
             <path
               class="edge"
               class:dim={hot !== null && !isHot}
+              class:off={off(e.from) || off(e.to)}
               class:hot={isHot}
               class:conditional={Boolean(e.when)}
               d={edgePath(from, to)}
@@ -314,12 +399,6 @@
               <circle class="story-dot" class:dim={hot !== null && !isHot} cx={dot.x} cy={dot.y} r="2.6" />
             {/if}
           </g>
-          <!-- The condition belongs on the line, because it is a property
-               of this path and not of either end. The halo is what makes
-               text legible over a stroke without drawing a box. -->
-          {#if when}
-            <text class="when" class:dim={hot !== null && !isHot} x={when.x} y={when.y}>{when.text}</text>
-          {/if}
           {#if card}
             <text
               class="card"
@@ -344,6 +423,7 @@
         <g
           class="node"
           class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
+          class:off={off(n.id)}
           class:selected={selected === n.id}
           class:lonely
           style:--dom={layout === "flow" && n.depth > 1
@@ -392,6 +472,48 @@
           {/if}
         </g>
       {/each}
+      <!-- Conditions last, in their own pass: they are captions on top of
+           the drawing, and a box painted over one is a caption you cannot
+           read. -->
+      {#each data.edges as e (e.from + "->" + e.to + e.kind)}
+        {@const when = whenAt.get(`${e.from}->${e.to}->${e.kind}`)}
+        {#if when}
+          {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
+            (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
+          <g
+            class="when-pill"
+            class:dim={hot !== null && !isHot}
+            class:story={when.story}
+            transform="translate({when.x},{when.y})"
+            role={when.story ? "button" : "group"}
+            tabindex={when.story ? 0 : -1}
+            aria-label={when.story ? `When ${when.text}. Open the story.` : `When ${when.text}`}
+            onpointerdown={(ev) => ev.stopPropagation()}
+            onclick={(ev) => {
+              if (!when.story) return;
+              ev.stopPropagation();
+              onedge?.(e.from, e.to, e.kind);
+            }}
+            onkeydown={(ev) => {
+              if (!when.story) return;
+              if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                onedge?.(e.from, e.to, e.kind);
+              }
+            }}
+          >
+            <!-- HTML inside the SVG, because the browser already knows how
+                 to cut a line at a word with an ellipsis and a hand-written
+                 character budget would be a second, worse answer. -->
+            <foreignObject x={-PILL_MAX / 2} y={-9} width={PILL_MAX} height={18}>
+              <div xmlns="http://www.w3.org/1999/xhtml" class="pill" title={when.text}>
+                {when.text}
+              </div>
+            </foreignObject>
+          </g>
+        {/if}
+      {/each}
+
     </g>
   </svg>
 
@@ -446,15 +568,54 @@
     stroke-dasharray: 5 3;
   }
 
-  .when {
-    font: 500 10px var(--sans);
-    fill: var(--ink-2, var(--fg));
-    text-anchor: middle;
-    dominant-baseline: middle;
-    stroke: var(--paper);
-    stroke-width: 3.5px;
-    paint-order: stroke;
+  .legend {
+    /* The walk's line names a start, and a start is worth reading. */
+    position: absolute;
+    top: 8px;
+    left: 12px;
+    margin: 0;
+    font: 500 11px var(--sans);
+    color: var(--muted);
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    padding: 3px 8px;
+    border-radius: 999px;
     pointer-events: none;
+    z-index: 1;
+  }
+
+  /* The pill is HTML, so its box is CSS. The SVG only positions it. */
+  .when-pill {
+    cursor: default;
+  }
+  .when-pill.story {
+    cursor: pointer;
+  }
+  .when-pill .pill {
+    box-sizing: border-box;
+    display: block;
+    width: max-content;
+    max-width: 236px;
+    margin: 0 auto;
+    padding: 1px 7px 2px;
+    font: 500 10px/1.4 var(--sans);
+    color: var(--ink-2, var(--fg));
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .when-pill.story .pill {
+    border-color: var(--line-strong);
+  }
+  .when-pill.story:hover .pill,
+  .when-pill.story:focus-visible .pill {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .when-pill:focus-visible {
+    outline: none;
   }
 
   .card {
@@ -465,7 +626,7 @@
     paint-order: stroke;
     pointer-events: none;
   }
-  .when.dim,
+  .when-pill.dim,
   .card.dim {
     opacity: 0.3;
   }
@@ -476,6 +637,12 @@
   }
   .node.dim {
     opacity: 0.42;
+  }
+  /* Off the walk. Lighter than a dimmed neighbour, because it is not a
+     neighbour at all: the arrows around it are dimmed with it. */
+  .node.off,
+  .edge.off {
+    opacity: 0.24;
   }
 
   .hull {

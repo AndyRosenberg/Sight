@@ -18,3 +18,4 @@ Short records of choices that constrain the product. Each one names the context,
 - [0014 — A session is a folder pinned to a commit](0014-sessions.md)
 - [0015 — Conditions live on edges](0015-edge-attributes.md)
 - [0016 — Prose names its actor](0016-voice.md)
+- [0017 — A story starts somewhere](0017-walks.md)

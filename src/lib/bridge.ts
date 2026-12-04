@@ -17,9 +17,26 @@ export interface WorkspaceInfo {
   root: string;
   nodes: number;
   domains: number;
-  features: { id: string; title: string; objective: string; status: string }[];
+  features: {
+    id: string;
+    title: string;
+    objective: string;
+    status: string;
+    walk: Walk;
+  }[];
+  /** The workspace's walk. A feature may name a smaller one. */
+  walk: Walk;
   diagnostics: Diagnostic[];
   errors: number;
+}
+
+/**
+ * Where a story starts. `entry` is the user's action, `root` is the atomic
+ * thing everything else is made of, and both are node ids.
+ */
+export interface Walk {
+  entry: string | null;
+  root: string | null;
 }
 
 export interface Diagnostic {
@@ -51,6 +68,8 @@ export interface SliceNode {
   internal: number;
   /** The primary anchor's path, or empty. Lets a view filter by folder. */
   path: string;
+  /** Hops from the walk's origin. Null when this box is not on the walk. */
+  distance: number | null;
   x: number;
   y: number;
   w: number;
@@ -81,6 +100,8 @@ export interface Slice {
   truncated: boolean;
   order: string;
   bounds: { x: number; y: number; w: number; h: number };
+  /** The node the walk started from, when the slice was asked for one. */
+  origin: string | null;
 }
 
 export interface Anchor {
@@ -88,6 +109,8 @@ export interface Anchor {
   symbol: string | null;
   planned: boolean;
   lines: [number, number] | null;
+  /** Where the symbol is, resolved by the same rule `check` uses. */
+  line: number | null;
 }
 
 export interface NodeDetail {
@@ -194,6 +217,8 @@ export interface SliceQuery {
   limit?: number;
   /** `flow` ranks by data flow; `structure` nests by domain. */
   layout?: "flow" | "structure";
+  /** A node id to walk from. Rank becomes hop distance, undirected. */
+  from?: string | null;
 }
 
 export const workspace = () => call<WorkspaceInfo>("workspace");

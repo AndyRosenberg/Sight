@@ -16,7 +16,7 @@ use sight_core::slice::{self, Request};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+    if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h" | "help") {
         help();
         return;
     }
@@ -34,18 +34,36 @@ fn main() {
         "session" => 2,
         _ => 0,
     };
-    let root = flags
-        .path
-        .clone()
-        .or_else(|| flags.positional.get(slot).map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
+    // `sight show <id>` reads its argument as a name, not as a folder: the
+    // usage line says so, and a person who types a node id should not be
+    // told there is no workspace in a folder called `core.load`.
+    let mut id: Option<String> = None;
+    let root = if args[0] == "show" {
+        let mut root = flags.path.clone();
+        let mut words: Vec<&String> = Vec::new();
+        for arg in &flags.positional {
+            if root.is_none() && is_bundle(arg) {
+                root = Some(PathBuf::from(arg));
+                continue;
+            }
+            words.push(arg);
+        }
+        id = words.first().map(|w| (*w).clone());
+        root.unwrap_or_else(|| PathBuf::from("."))
+    } else {
+        flags
+            .path
+            .clone()
+            .or_else(|| flags.positional.get(slot).map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."))
+    };
 
     let result = match args[0].as_str() {
         "check" => check(&root, flags.closure, flags.strict),
         "levels" => levels(&root),
         "view" => view(&root, &flags),
         "nodes" => nodes(&root),
-        "show" => show(&root, &flags),
+        "show" => show(&root, id.as_deref()),
         "serve" => serve::run(root, flags.port.unwrap_or(7878)),
         "init" => init(&root),
         "app" => app(root),
@@ -74,6 +92,7 @@ fn help() {
   sight check [path]              validate, exit 1 on any error
   sight levels [path]             every level and its density
   sight view flow [--level N]     the flow at a level, as JSON
+                [--from ID]       rank by distance from a node
   sight nodes [path]              every node id, kind, and title
   sight show <id>                 one node, its anchors, and its story
   sight serve [--port 7878]       the same core over HTTP, for the frontend
@@ -89,8 +108,9 @@ fn help() {
   sight spec                      the agent contract, as an agent reads it
 
 Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --print  --path PATH
-       --actor NAME  --title TEXT  --closure  --strict
+       --actor NAME  --title TEXT  --closure  --strict  --from ID|entry|root
 
+  --from      a node id, or `entry`/`root` for the walk the bundle declares
   --closure   judge the change against the session, not the whole bundle
   --strict    a warning is a failure, for CI and for the agent contract"
     );
@@ -330,6 +350,12 @@ fn check(root: &Path, closure: bool, strict: bool) -> Result<()> {
 
 /// The agent contract, printed from the file rather than restated, so the
 /// binary and the document cannot drift apart.
+/// Whether a word names a folder that holds a bundle.
+fn is_bundle(dir: &str) -> bool {
+    let path = Path::new(dir);
+    path.join("workspace.toml").is_file() || path.join(".sight/workspace.toml").is_file()
+}
+
 fn window_name() -> &'static str {
     if cfg!(windows) {
         "sight-app.exe"
@@ -372,11 +398,30 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
         .and_then(|id| ws.feature(id))
         .or_else(|| ws.features.first());
 
+    // `--from entry` and `--from root` are the names the bundle declares,
+    // so a caller does not have to know the id to ask the same question the
+    // window asks. Anything else is taken as a node id.
+    let walk = feature
+        .map(|f| &f.walk)
+        .filter(|w| !w.is_empty())
+        .unwrap_or(&ws.walk);
+    let from = match flags.from.as_deref() {
+        Some("entry") => walk.entry.clone(),
+        Some("root") => walk.root.clone(),
+        other => other.map(str::to_string),
+    };
+    if flags.from.is_some() && from.is_none() {
+        anyhow::bail!(
+            "this bundle declares no walk; write `[walk] entry = \"...\"` in workspace.toml"
+        );
+    }
+
     let req = Request {
         level,
         limit: flags.limit.unwrap_or(5_000),
         map: feature.and_then(|f| f.map.as_ref()),
         layout: feature.map(|f| &f.layout),
+        from: from.as_deref(),
         ..Request::default()
     };
     let slice = slice::build(&index, &req);
@@ -396,13 +441,19 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
                 String::new()
             }
         );
+        if let Some(origin) = &slice.origin {
+            println!("walking from {origin}");
+        }
         for n in &slice.nodes {
             println!(
                 "  {:<10} {:<28} {:<9} {}{}",
                 n.kind,
                 n.id,
                 n.state,
-                n.title,
+                match n.distance {
+                    Some(d) => format!("{d}  {}", n.title),
+                    None => n.title.clone(),
+                },
                 if n.children > 0 {
                     format!("  +{}", n.children)
                 } else {
@@ -422,10 +473,10 @@ fn nodes(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn show(root: &Path, flags: &Flags) -> Result<()> {
-    let id = flags.positional.first().context("sight show <id>")?.clone();
+fn show(root: &Path, id: Option<&str>) -> Result<()> {
+    let id = id.context("sight show <id>")?;
     let ws = sight_core::open(root)?;
-    let node = ws.node(&id).with_context(|| format!("no node `{id}`"))?;
+    let node = ws.node(id).with_context(|| format!("no node `{id}`"))?;
 
     println!("{}  ({})", node.title, node.kind);
     println!("{}", node.id);
@@ -471,6 +522,9 @@ struct Flags {
     actor: Option<String>,
     /// The title, when a positional would be awkward.
     title: Option<String>,
+    /// The node a flow ranks away from. `--from entry` and `--from root`
+    /// mean the walk the bundle declares.
+    from: Option<String>,
     positional: Vec<String>,
 }
 
@@ -512,6 +566,7 @@ impl Flags {
                 "--kind" => f.kind = value(),
                 "--actor" => f.actor = value(),
                 "--title" => f.title = value(),
+                "--from" => f.from = value(),
                 _ if !arg.starts_with("--") => f.positional.push(arg.to_string()),
                 // A flag nobody reads is worse than a flag that fails: it
                 // looks like it did something. `sight check --strict` was

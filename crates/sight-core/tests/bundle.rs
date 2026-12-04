@@ -226,6 +226,7 @@ fn a_slice_puts_children_inside_their_parent() {
             feature: None,
             limit: None,
             layout: Some("structure".into()),
+            from: None,
         },
     )
     .unwrap();
@@ -261,6 +262,7 @@ fn a_leaf_carries_the_path_its_story_talks_about() {
             feature: None,
             limit: None,
             layout: Some("structure".into()),
+            from: None,
         },
     )
     .unwrap();
@@ -464,4 +466,71 @@ fn a_fresh_bundle_keeps_its_roots_and_limits() {
     assert_eq!(ws.budgets.max_words_node, 120, "an edited limit is read");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_walk_ranks_by_hops_and_raises_the_level_to_its_origin() {
+    // a → b → c, and d, which nothing touches.
+    let f = Fixture::new("walk");
+    f.file("src/a.rs");
+    f.node("a", "domain", None);
+    for module in ["one", "two", "three", "four"] {
+        f.node(&format!("a.{module}"), "module", Some("src/a.rs"));
+    }
+    f.map(
+        "a",
+        "\n[[nodes]]\nid = \"a\"\n\n[[nodes]]\nid = \"a.one\"\n\n[[nodes]]\nid = \"a.two\"\n\n[[nodes]]\nid = \"a.three\"\n\n[[nodes]]\nid = \"a.four\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\n\n[[edges]]\nfrom = \"a.two\"\nto = \"a.three\"\nkind = \"calls\"\n",
+    );
+
+    // The origin is at depth 2, so a level-1 request has to rise to it:
+    // ranking a level that does not draw the start would rank nothing.
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 1,
+            scope: None,
+            feature: None,
+            limit: None,
+            layout: Some("flow".into()),
+            from: Some("a.two".into()),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(slice.level, 2);
+    assert_eq!(slice.origin.as_deref(), Some("a.two"));
+
+    let at = |id: &str| slice.nodes.iter().find(|n| n.id == id).unwrap().distance;
+    assert_eq!(at("a.two"), Some(0));
+    assert_eq!(
+        at("a.one"),
+        Some(1),
+        "an arrow pointing at the origin is one hop"
+    );
+    assert_eq!(at("a.three"), Some(1));
+    assert_eq!(
+        at("a.four"),
+        None,
+        "nothing reaches it, so it is not on the walk"
+    );
+}
+
+#[test]
+fn no_walk_means_no_origin_and_no_distance() {
+    let f = Fixture::new("no-walk");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"));
+
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 2,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert!(slice.origin.is_none());
+    assert!(slice.nodes.iter().all(|n| n.distance.is_none()));
 }

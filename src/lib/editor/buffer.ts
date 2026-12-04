@@ -17,14 +17,24 @@ import * as api from "../bridge";
 export class Buffer {
   readonly path: string;
   readonly symbol: string | null;
+  /** Where the anchor lands, as the checker resolved it. Null when the
+   *  anchor names nothing or the file is planned. */
+  readonly line: number | null;
   /** The fingerprint this text came from. Empty when the file is planned. */
   sha: string;
   /** The text as last read or written: what `revert` goes back to. */
   baseline: string;
 
-  constructor(path: string, symbol: string | null, text: string, sha: string) {
+  constructor(
+    path: string,
+    symbol: string | null,
+    text: string,
+    sha: string,
+    line: number | null = null,
+  ) {
     this.path = path;
     this.symbol = symbol;
+    this.line = line;
     this.baseline = text;
     this.sha = sha;
   }
@@ -34,10 +44,14 @@ export class Buffer {
    * and saying so in the buffer is more useful than an error toast: the
    * pane still shows where the code is going to live.
    */
-  static async open(path: string, symbol: string | null): Promise<Buffer> {
+  static async open(
+    path: string,
+    symbol: string | null,
+    line: number | null = null,
+  ): Promise<Buffer> {
     try {
       const file = await api.source(path);
-      return new Buffer(path, symbol, file.text, file.sha);
+      return new Buffer(path, symbol, file.text, file.sha, line);
     } catch {
       return new Buffer(
         path,

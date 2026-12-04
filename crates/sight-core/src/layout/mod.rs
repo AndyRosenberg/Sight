@@ -71,6 +71,12 @@ pub struct Placement {
     pub drawn: Vec<u32>,
     /// The column each node landed in, when the layout has columns.
     pub ranks: HashMap<u32, u32>,
+    /// Hops from the walk's origin, for the nodes the origin can reach.
+    /// Empty when the picture is a pipeline rather than a walk. A node
+    /// missing from this map is not part of the walk: the layout still
+    /// places it, past everything the walk does reach, but it is not one
+    /// of the steps and a view should not present it as one.
+    pub distance: HashMap<u32, u32>,
 }
 
 impl Placement {
@@ -80,6 +86,7 @@ impl Placement {
             children: HashMap::new(),
             drawn: Vec::new(),
             ranks: HashMap::new(),
+            distance: HashMap::new(),
         }
     }
 }
@@ -101,9 +108,15 @@ pub fn children_of(idx: &Index, drawn: &[u32]) -> HashMap<u32, Vec<u32>> {
     children
 }
 
-pub fn place(idx: &Index, drawn: &[u32], edges: &[(u32, u32)], mode: Mode) -> Placement {
+pub fn place(
+    idx: &Index,
+    drawn: &[u32],
+    edges: &[(u32, u32)],
+    mode: Mode,
+    origin: Option<u32>,
+) -> Placement {
     match mode {
-        Mode::Flow => flow::place(idx, drawn, edges),
+        Mode::Flow => flow::place(idx, drawn, edges, origin),
         Mode::Structure => tree::place(idx, drawn),
     }
 }

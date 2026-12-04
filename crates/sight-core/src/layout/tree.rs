@@ -50,6 +50,8 @@ pub fn place(idx: &Index, drawn: &[u32]) -> Placement {
         children: children.clone(),
         drawn: drawn.to_vec(),
         ranks: HashMap::new(),
+        // A tree has no walk: containment is not distance.
+        distance: HashMap::new(),
     };
 
     let mut sizes: HashMap<u32, Box2> = HashMap::with_capacity(drawn.len());

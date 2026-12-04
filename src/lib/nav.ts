@@ -28,6 +28,11 @@ export interface Subject {
   layout: "flow" | "structure";
   /** `from|to|kind` when the subject is a connection rather than a node. */
   edge: string | null;
+  /** The session on screen, when the session pane is open. A session is a
+   *  place in the work, so it belongs in the address bar like any other. */
+  session: string | null;
+  /** The node the walk starts from. Rank becomes distance from here. */
+  from: string | null;
 }
 
 export const HOME: Subject = {
@@ -38,6 +43,8 @@ export const HOME: Subject = {
   pane: "story",
   layout: "flow",
   edge: null,
+  session: null,
+  from: null,
 };
 
 export function fromQuery(search: string): Subject {
@@ -52,6 +59,8 @@ export function fromQuery(search: string): Subject {
       p.get("pane") === "code" ? "code" : p.get("pane") === "session" ? "session" : "story",
     layout: p.get("layout") === "structure" ? "structure" : "flow",
     edge: p.get("edge") || null,
+    session: p.get("session") || null,
+    from: p.get("from") || null,
   };
 }
 
@@ -64,6 +73,10 @@ export function toQuery(s: Subject): string {
   if (s.pane !== "story") p.set("pane", s.pane);
   if (s.layout !== "flow") p.set("layout", s.layout);
   if (s.edge) p.set("edge", s.edge);
+  if (s.from) p.set("from", s.from);
+  // Only while the session pane is open: the pane you are not reading
+  // is not part of where you are.
+  if (s.session && s.pane === "session") p.set("session", s.session);
   return p.toString();
 }
 
