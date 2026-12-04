@@ -169,8 +169,12 @@ pub struct SliceQuery {
     pub limit: Option<usize>,
     /// `flow` (default) or `structure`.
     pub layout: Option<String>,
-    /// A node id to walk from. Rank becomes hop distance, undirected.
+    /// A node id to start the story from. Everything else nests inside it
+    /// by importance.
     pub from: Option<String>,
+    /// `top_down` (default) or `bottom_up`. Absent means the flow view's own
+    /// option decides, and failing that, the reader arrives from outside.
+    pub direction: Option<String>,
 }
 
 pub fn edge(repo: &Path, from: &str, to: &str, kind: &str) -> Result<Option<EdgeDetail>> {
@@ -440,6 +444,36 @@ pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
     // folder. A reading is something a reader chooses; a map that opened on
     // one would tell them four domains are not part of anything.
     let feature = query.feature.as_deref().and_then(|id| ws.feature(id));
+
+    // Which end of the story. A caller that names a direction is asking a
+    // question and gets that answer; otherwise the reading's own flow view
+    // decides, because a feature written bottom-up should open bottom-up for
+    // every reader; otherwise the reader arrives from outside.
+    let direction = query
+        .direction
+        .as_deref()
+        .and_then(crate::layout::Direction::parse)
+        .or_else(|| {
+            feature
+                .and_then(|f| f.views.iter().find(|v| v.ty == "flow"))
+                .and_then(|v| v.options.get("direction"))
+                .and_then(|v| v.as_str())
+                .and_then(crate::layout::Direction::parse)
+        })
+        .unwrap_or_default();
+
+    // The bundle's walk names both ends of its own story, so the direction
+    // picks the end: what a person does, or what the system is made of. An
+    // explicit start wins over both.
+    let walk = feature
+        .map(|f| &f.walk)
+        .filter(|w| !w.is_empty())
+        .unwrap_or(&ws.walk);
+    let start = query.from.clone().or_else(|| match direction {
+        crate::layout::Direction::TopDown => walk.entry.clone(),
+        crate::layout::Direction::BottomUp => walk.root.clone(),
+    });
+
     let req = Request {
         level: query.level.max(1),
         scope: query.scope.as_deref(),
@@ -451,7 +485,8 @@ pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
             .as_deref()
             .and_then(crate::layout::Mode::parse)
             .unwrap_or_default(),
-        from: query.from.as_deref(),
+        from: start.as_deref(),
+        direction,
         ..Request::default()
     };
     Ok(slice::build(&index, &req))

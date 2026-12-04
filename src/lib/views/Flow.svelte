@@ -11,7 +11,7 @@
     layout = "flow",
   }: {
     data: Slice;
-    /** `flow` reads as a pipeline, `structure` as a filing system. */
+    /** `flow` nests by importance to what happens; `structure` by folder. */
     layout?: "flow" | "structure";
     selected?: string | null;
     /** Ids a filter matched. Everything else dims but stays on screen. */
@@ -37,6 +37,11 @@
   const PILL_STEP = 20;
   /** The widest a condition is allowed to be before it is cut short. */
   const PILL_MAX = 236;
+  /** A caption is as wide as its words, near enough. Guessing the width from
+   *  the text keeps captions from being shoved around by space they do not
+   *  take up, and keeps two short captions from being treated as one wide
+   *  one. */
+  const pillWidth = (text: string) => Math.min(PILL_MAX, 6.0 * text.length + 26);
   /**
    * A condition is a caption on an arrow, so it needs an arrow. At a coarse
    * level both ends of an edge are the same box, and a caption for it would
@@ -45,6 +50,15 @@
    * two ends again.
    */
   const captioned = (e: SliceEdge) => Boolean(e.when) && e.from !== e.to;
+
+  /**
+   * The arrow that put a box inside another box. Drawing it would mean
+   * drawing a line from a container to something already inside it, which
+   * is the one thing the nesting already says. The relation is written on
+   * the child instead, and its condition hangs above the child's title.
+   */
+  const nestedEdge = (from: SliceNode, to: SliceNode) =>
+    layout === "flow" && to.inside === from.id;
 
   /** The number of conditions on screen, for the legend. */
   const conditions = $derived(data.edges.filter(captioned).length);
@@ -67,37 +81,50 @@
   /**
    * Fit the slice into the pane. Called whenever the shape changes.
    *
-   * A walk fits the walk, not the wall. The boxes the walk cannot reach are
-   * still drawn, but they sit in one row past the end, and framing them too
-   * would shrink the six boxes that are the story to nothing. Fitting is a
+   * A story reads down the page, so this fits what it can and lets the rest
+   * be one pan away. Shrinking a deep story until all of it fits turns the
+   * one thing the picture is for — telling a reader what happens — into a
+   * stamp nobody can read. The floor is where the smallest label on screen
+   * stops being legible.
+   *
+   * The boxes the flow cannot reach are still drawn, but they sit apart,
+   * and framing them too would shrink the story itself. Fitting is a
    * viewport choice, not a filter: nothing is removed, and a pan finds the
    * rest.
    *
    * A feature fits the same way. The parts it is about are the reason the
-   * reader is here, and the rest of the system is context around them, so the
-   * frame holds the story and the pale boxes stay one pan away.
+   * reader is here, and the rest of the system is context around them, so
+   * the frame holds the story and the pale boxes stay one pan away.
    */
   function fit() {
-    let on = walking ? data.nodes.filter((n) => n.distance !== null) : data.nodes;
+    let on = layout === "flow" ? data.nodes.filter((n) => n.distance !== null) : data.nodes;
     if (on.some((n) => !n.in_feature)) {
       const story = on.filter((n) => n.in_feature);
       if (story.length) on = story;
     }
     const b = on.length ? frameOf(on) : data.bounds;
     if (!b.w || !b.h) return;
-    const pad = 56;
-    // The legend sits in the top-left corner, and a frame that put a box under
-    // it would hide the first thing the story says. Fit measures the sentence
-    // instead of guessing its height.
+    const pad = 36;
+    // The legend sits in the top-left corner, and a frame that put a box
+    // under it would hide the first thing the story says. Fit measures the
+    // sentence instead of guessing its height.
     const top = pad + legend;
-    const k = Math.min(
-      (width - pad * 2) / b.w,
-      (height - top - pad) / b.h,
-      1.35,
-    );
+    const roomW = Math.max(80, width - pad * 2);
+    const roomH = Math.max(80, height - top - pad);
+    // As small as it needs to be, never smaller than legible: below the
+    // floor the labels stop being readable, and an unreadable picture of
+    // the whole thing tells a reader less than a readable part of it.
+    const k = Math.max(0.68, Math.min(roomW / b.w, roomH / b.h, 1.3));
     scale = k;
-    tx = (width - b.w * k) / 2 - b.x * k;
-    ty = top + (height - top - pad - b.h * k) / 2 - b.y * k;
+    // Fits across: centre it. Too wide: start at the left edge, which is
+    // where a picture begins and where a pan can go back to.
+    tx =
+      b.w * k <= roomW
+        ? pad + (roomW - b.w * k) / 2 - b.x * k
+        : pad - b.x * k;
+    // Short enough to fit: centre it. Longer: start at the top, where the
+    // story starts.
+    ty = b.h * k <= roomH ? top + (roomH - b.h * k) / 2 - b.y * k : top - b.y * k;
   }
 
   /** The rectangle around some boxes. */
@@ -122,6 +149,7 @@
     void data.level;
     void data.nodes.length;
     void data.origin;
+    void data.direction;
     void width;
     void height;
     void legend;
@@ -213,11 +241,14 @@
     const groups = new Map<string, SliceEdge[]>();
     for (const e of data.edges) {
       if (!captioned(e)) continue;
+      const from = byId.get(e.from);
+      const to = byId.get(e.to);
+      if (from && to && nestedEdge(from, to)) continue;
       const list = groups.get(e.from) ?? [];
       list.push(e);
       groups.set(e.from, list);
     }
-    type Pill = { x: number; y: number; text: string; story: boolean };
+    type Pill = { x: number; y: number; text: string; story: boolean; w: number };
     const raw: { key: string; pill: Pill }[] = [];
     for (const list of groups.values()) {
       list.sort((a, b) => (byId.get(a.to)?.x ?? 0) - (byId.get(b.to)?.x ?? 0));
@@ -226,13 +257,20 @@
         const to = byId.get(e.to);
         if (!from || !to) return;
         const p = pointOnEdge(from, to, 0.3);
+        const w = pillWidth(e.when ?? "");
+        // A bowed edge runs through the margin to the right of the boxes,
+        // so its caption sits in that margin, clear of both ends. Reading
+        // the curve at a third of the way would put it back on a box.
+        const bowed = !(to.y > from.y + from.h + 16);
+        const bow = Math.max(from.x + from.w, to.x + to.w) + 36;
         raw.push({
           key: `${e.from}->${e.to}->${e.kind}`,
           pill: {
-            x: p.x,
+            x: bowed ? bow + w / 2 + 4 : p.x,
             y: p.y + (i - (list.length - 1) / 2) * PILL_STEP,
             text: e.when ?? "",
             story: e.has_story,
+            w,
           },
         });
       });
@@ -242,15 +280,14 @@
     // place, and fanning per source cannot see that. A greedy pass in
     // reading order settles it: anything that lands on a pill already
     // placed slides down until it does not.
-    const half = PILL_MAX / 2;
     const placed = new Map<string, Pill>();
     const taken: Pill[] = [];
     // The pill is drawn inside the scaled group, so the edge of the canvas
     // in layout units is the pane divided by the scale and shifted by the
     // pan. Clamping against zero instead would push a caption off the right
     // edge of any picture whose frame does not start at the origin.
-    const left = -tx / scale + half + 6;
-    const right = (width - tx) / scale - half - 6;
+    const left = -tx / scale + 6;
+    const right = (width - tx) / scale - 6;
     raw.sort((a, b) => a.pill.x - b.pill.x || a.pill.y - b.pill.y);
     // A caption on a box is worse than no caption: it covers the title it is
     // sitting on and points at something the sentence is not about. So the
@@ -259,28 +296,61 @@
     const onBox = (p: Pill) =>
       data.nodes.find(
         (n) =>
-          p.x + half > n.x &&
-          p.x - half < n.x + n.w &&
+          p.x + p.w / 2 > n.x &&
+          p.x - p.w / 2 < n.x + n.w &&
           p.y + 12 > n.y &&
           p.y - 12 < n.y + n.h,
       );
+    const crowded = (a: Pill, b: Pill) =>
+      Math.abs(a.y - b.y) < PILL_STEP - 2 &&
+      Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 8;
     for (const { key, pill } of raw) {
-      pill.x = Math.min(Math.max(pill.x, left), Math.max(left, right));
-      for (let guard = 0; guard < 60; guard++) {
-        const hit = taken.find((o) => Math.abs(o.y - pill.y) < PILL_STEP - 2 && Math.abs(o.x - pill.x) < PILL_MAX * 0.8);
-        if (hit) {
-          pill.y = hit.y + PILL_STEP;
-          continue;
+      pill.x = Math.min(Math.max(pill.x, left + pill.w / 2), Math.max(left, right - pill.w / 2));
+      // A caption settles near where it belongs or it does not settle at
+      // all. Sliding it until nothing is in the way walks it down the page
+      // and leaves it pointing at nothing, which is worse than a caption
+      // that touches a border: a reader can still see what it is next to.
+      const home = pill.y;
+      let settled = false;
+      for (const step of [0, -PILL_STEP, PILL_STEP, -PILL_STEP * 2, PILL_STEP * 2]) {
+        pill.y = home + step;
+        const hit = taken.find((o) => crowded(o, pill));
+        if (!hit && !onBox(pill)) {
+          settled = true;
+          break;
         }
-        const box = onBox(pill);
-        if (box) {
-          pill.y = box.y + box.h + 14;
-          continue;
-        }
-        break;
       }
+      if (!settled) pill.y = home;
       taken.push(pill);
       placed.set(key, pill);
+    }
+
+    // A condition on containment belongs to the box it nests, so it hangs
+    // just above that box's title, inside the band of the box that holds
+    // it. Two conditions on the same box stack upward from there, because
+    // the room above a title is the only room there is, and a stack of two
+    // still reads as two.
+    for (const e of data.edges) {
+      if (!captioned(e)) continue;
+      const from = byId.get(e.from);
+      const to = byId.get(e.to);
+      if (!from || !to || !nestedEdge(from, to)) continue;
+      const w = pillWidth(e.when ?? "");
+      const pill = {
+        x: to.x + Math.max(w / 2, Math.min(PILL_MAX, to.w) / 2),
+        y: to.y - 10,
+        text: e.when ?? "",
+        story: e.has_story,
+        w,
+      };
+      const floor = (byId.get(to.inside)?.y ?? to.y) + 6;
+      for (let guard = 0; guard < 8; guard++) {
+        const hit = taken.find((o) => crowded(o, pill));
+        if (!hit || pill.y - PILL_STEP < floor) break;
+        pill.y = hit.y - PILL_STEP;
+      }
+      taken.push(pill);
+      placed.set(`${e.from}->${e.to}->${e.kind}`, pill);
     }
     return placed;
   });
@@ -303,7 +373,7 @@
   /**
    * Domains survive the flow layout as hue.
    *
-   * The pipeline decides where a box goes, which is the point, but a reader
+   * Importance decides where a box goes, which is the point, but a reader
    * still wants to know that four of these are the core and three are the
    * window. A fixed palette indexed by the sorted domain list means the
    * same domain is the same colour on every level and in every session —
@@ -314,14 +384,44 @@
   const domains = $derived([...new Set(data.nodes.map((n) => domainOf(n.id)))].sort());
   const domainHue = (id: string) => DOMAIN_HUES[domains.indexOf(domainOf(id)) % DOMAIN_HUES.length];
 
-  /** True when the picture is a walk: rank is distance from a start. */
-  const walking = $derived(data.origin !== null);
   /**
-   * A box the walk never reaches. It stays on screen — a map that hides
-   * things teaches a reader to distrust it — but it is not on the way, and
-   * the picture should say so before a reader traces an arrow to it.
+   * True when the picture is a flow: boxes nest by importance, and the
+   * outermost box is the story. `structure` nests by folder instead, and
+   * the two nestings are different claims, so nothing here may assume one.
    */
-  const off = (id: string) => walking && byId.get(id)?.distance === null;
+  const nested = $derived(layout === "flow" && data.nodes.some((n) => n.distance !== null));
+  /**
+   * A box the flow never reaches. It stays on screen — a map that hides
+   * things teaches a reader to distrust it — but it is not part of what
+   * happens, and the picture says so before a reader traces an arrow to it.
+   */
+  const off = (id: string) => layout === "flow" && byId.get(id)?.distance === null;
+  /** The boxes that hold other boxes, and what they hold. */
+  const holds = $derived.by(() => {
+    const m = new Map<string, string[]>();
+    for (const n of data.nodes) {
+      if (!n.inside) continue;
+      const list = m.get(n.inside) ?? [];
+      list.push(n.id);
+      m.set(n.inside, list);
+    }
+    return m;
+  });
+  const apart = $derived(data.nodes.filter((n) => n.distance === null).length);
+  /**
+   * Parents before children, so a container's rectangle is painted under
+   * what it holds. Reading order within a rank, which is what the eye does
+   * anyway, and a stable sort keeps the picture still between renders.
+   */
+  const order = $derived(
+    [...data.nodes].sort(
+      (a, b) =>
+        (a.distance ?? 99) - (b.distance ?? 99) ||
+        a.y - b.y ||
+        a.x - b.x ||
+        a.id.localeCompare(b.id),
+    ),
+  );
   /**
    * A box that belongs to another story. The feature being read names the
    * parts it is about, and the rest of the system stays on the map at a
@@ -357,9 +457,16 @@
 >
   <!-- One line, and only when there is something to explain. A dashed
        arrow has always meant "not always taken"; nothing said so. -->
-  {#if walking}
+  {#if nested}
     <p class="legend" bind:clientHeight={legend}>
-      Ranked by distance from <strong>{originTitle}</strong>. The boxes it cannot reach are not on the way{#if lensed}, and the pale ones belong to another story{/if}.
+      {#if data.direction === "bottom_up"}
+        From the inside out: <strong>{originTitle || "the work"}</strong> is the work itself, and each box holds what it moves.
+      {:else}
+        From the outside in: <strong>{originTitle || "the surface"}</strong> is where the story starts, and each box holds what it needs.
+      {/if}
+      {#if apart > 0}
+        The boxes apart are not in this flow.
+      {/if}
     </p>
   {:else if lensed}
     <p class="legend" bind:clientHeight={legend}>
@@ -381,56 +488,132 @@
     </defs>
 
     <g transform="translate({tx},{ty}) scale({scale})">
-      <!-- Hulls first. A hull painted after its children washes them out,
-           which looks exactly like a filter and is not one. -->
-      {#each data.nodes.filter((n) => n.children > 0) as n (n.id)}
-        <g
-          class="node"
-          class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
-          class:off={off(n.id)}
-          class:outside={outside(n.id)}
-          class:selected={selected === n.id}
-          role="button"
-          tabindex="0"
-          onpointerdown={(e) => e.stopPropagation()}
-          onpointerenter={() => (hovered = n.id)}
-          onpointerleave={() => (hovered = null)}
-          onclick={() => activate(n)}
-          ondblclick={() => isDoor(n) && ondrill(n.id)}
-          onkeydown={(e) => {
-            if (e.key === "Enter") ondrill(n.id);
-            else if (e.key === " ") activate(n);
-          }}
-        >
-          <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={10} class="hull" />
-          <text class="hull-label" x={n.x + 12} y={n.y + 16}>{n.title}</text>
-          {#if n.internal > 0}
-            <text class="hull-count" x={n.x + n.w - 24} y={n.y + 16}>{n.internal} inside</text>
-          {/if}
-          {#if isDoor(n)}
-            <!-- The chevron is the door, and it is the only thing that goes
-                 in. Reading a domain and opening it are different acts. -->
-            <g
-              class="door"
-              role="button"
-              tabindex="-1"
-              aria-label="Open {n.title}"
-              onclick={(e) => {
-                e.stopPropagation();
-                ondrill(n.id);
-              }}
-            >
-              <rect x={n.x + n.w - 20} y={n.y + 3} width={17} height={17} rx={4} />
-              <text class="chev" x={n.x + n.w - 12} y={n.y + 16}>&rsaquo;</text>
-            </g>
-          {/if}
-        </g>
+      <!-- Boxes, outside in. A box that holds other boxes is painted
+           first, because a container painted after its children washes them
+           out, which looks exactly like a filter and is not one. -->
+      {#each order as n (n.id)}
+        {@const isGroup = layout === "structure" ? n.children > 0 : holds.has(n.id)}
+        {#if isGroup}
+          <g
+            class="node group"
+            class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
+            class:off={off(n.id)}
+            class:outside={outside(n.id)}
+            class:selected={selected === n.id}
+            role="button"
+            tabindex="0"
+            aria-label="{n.title}, holds {layout === 'structure' ? n.children : (holds.get(n.id)?.length ?? 0)}"
+            onpointerdown={(e) => e.stopPropagation()}
+            onpointerenter={() => (hovered = n.id)}
+            onpointerleave={() => (hovered = null)}
+            onclick={() => activate(n)}
+            ondblclick={() => isDoor(n) && ondrill(n.id)}
+            onkeydown={(e) => {
+              if (e.key === "Enter") ondrill(n.id);
+              else if (e.key === " ") activate(n);
+            }}
+          >
+            <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={10} class="nest" />
+            {#if n.state !== "unchanged"}
+              <rect x={n.x} y={n.y} width={3} height={n.h} rx={1.5} fill={stateColor(n.state)} />
+            {/if}
+            <text class="label" x={n.x + 14} y={n.y + 22}>{n.title}</text>
+            {#if n.via || n.internal > 0}
+              <!-- A nested box has no room for an arrow to the box that
+                   holds it, so the relation is written on it. In the filing
+                   system there is no relation, and the same corner says how
+                   much collapsed inside instead. -->
+              <text class="sub via" x={n.x + n.w - (isDoor(n) ? 30 : 14)} y={n.y + 22}>
+                {n.via || `${n.internal} inside`}
+              </text>
+            {/if}
+            {#if isDoor(n)}
+              <!-- The chevron is the door, and it is the only thing that goes
+                   in. Reading a box and opening it are different acts. -->
+              <g
+                class="door"
+                role="button"
+                tabindex="-1"
+                aria-label="Open {n.title}"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  ondrill(n.id);
+                }}
+              >
+                <rect x={n.x + n.w - 22} y={n.y + 6} width={17} height={17} rx={4} />
+                <text class="chev" x={n.x + n.w - 14} y={n.y + 19}>&rsaquo;</text>
+              </g>
+            {/if}
+          </g>
+        {:else}
+          {@const expandable = isDoor(n)}
+          {@const lonely = layout === "flow" && !linked.has(n.id)}
+          <g
+            class="node"
+            class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
+            class:off={off(n.id)}
+            class:outside={outside(n.id)}
+            class:selected={selected === n.id}
+            class:lonely
+            style:--dom={layout === "flow" && n.depth > 1
+              ? `hsl(${domainHue(n.id)} 34% 44%)`
+              : "var(--line)"}
+            role="button"
+            tabindex="0"
+            onpointerdown={(e) => e.stopPropagation()}
+            onpointerenter={() => (hovered = n.id)}
+            onpointerleave={() => (hovered = null)}
+            onclick={() => activate(n)}
+            ondblclick={() => expandable && ondrill(n.id)}
+            onkeydown={(e) => {
+              if (e.key === "Enter" && expandable) ondrill(n.id);
+              else if (e.key === " " || e.key === "Enter") activate(n);
+            }}
+          >
+            <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={6} class="box" data-band={n.band} />
+            {#if n.state !== "unchanged"}
+              <rect x={n.x} y={n.y} width={3} height={n.h} rx={1.5} fill={stateColor(n.state)} />
+            {/if}
+            <text class="label" x={n.x + 12} y={n.y + 19}>{n.title}</text>
+            <text class="sub" x={n.x + 12} y={n.y + 35}>
+              {#if n.via}
+                <tspan class="via-word">{n.via}</tspan>
+                <tspan> · </tspan>
+              {/if}
+              {#if layout === "flow" && n.depth > 1}
+                <tspan class="dom">{domainOf(n.id)}</tspan>
+                <tspan> · {n.kind}</tspan>
+              {:else}
+                {n.kind}
+              {/if}
+              {n.internal > 0 ? ` · ${n.internal} inside` : ""}
+            </text>
+            {#if expandable}
+              <g
+                class="door"
+                role="button"
+                tabindex="-1"
+                aria-label="Open {n.title}"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  ondrill(n.id);
+                }}
+              >
+                <rect x={n.x + n.w - 20} y={n.y + 7} width={17} height={17} rx={4} />
+                <text class="chev" x={n.x + n.w - 12} y={n.y + 20}>&rsaquo;</text>
+              </g>
+            {/if}
+          </g>
+        {/if}
       {/each}
 
+      <!-- Arrows after the boxes, so a link between two branches is not
+           swallowed by the box it passes over. The arrow that nested a box
+           is not drawn: containment already says it. -->
       {#each data.edges as e (e.from + "->" + e.to + e.kind)}
         {@const from = byId.get(e.from)}
         {@const to = byId.get(e.to)}
-        {#if from && to}
+        {#if from && to && !nestedEdge(from, to)}
           {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
             (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
           {@const card = cardinalityMark(e)}
@@ -484,62 +667,6 @@
         {/if}
       {/each}
 
-      {#each data.nodes.filter((n) => n.children === 0) as n (n.id)}
-        {@const expandable = isDoor(n)}
-        {@const lonely = layout === "flow" && !linked.has(n.id)}
-        <g
-          class="node"
-          class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
-          class:off={off(n.id)}
-          class:outside={outside(n.id)}
-          class:selected={selected === n.id}
-          class:lonely
-          style:--dom={layout === "flow" && n.depth > 1
-            ? `hsl(${domainHue(n.id)} 34% 44%)`
-            : "var(--line)"}
-          role="button"
-          tabindex="0"
-          onpointerdown={(e) => e.stopPropagation()}
-          onpointerenter={() => (hovered = n.id)}
-          onpointerleave={() => (hovered = null)}
-          onclick={() => activate(n)}
-          ondblclick={() => expandable && ondrill(n.id)}
-          onkeydown={(e) => {
-            if (e.key === "Enter" && expandable) ondrill(n.id);
-            else if (e.key === " " || e.key === "Enter") activate(n);
-          }}
-        >
-          <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={6} class="box" data-band={n.band} />
-          {#if n.state !== "unchanged"}
-            <rect x={n.x} y={n.y} width={3} height={n.h} rx={1.5} fill={stateColor(n.state)} />
-          {/if}
-          <text class="label" x={n.x + 12} y={n.y + 19}>{n.title}</text>
-          <text class="sub" x={n.x + 12} y={n.y + 35}>
-            {#if layout === "flow" && n.depth > 1}
-              <tspan class="dom">{domainOf(n.id)}</tspan>
-              <tspan> · {n.kind}</tspan>
-            {:else}
-              {n.kind}
-            {/if}
-            {n.internal > 0 ? ` · ${n.internal} inside` : ""}
-          </text>
-          {#if expandable}
-            <g
-              class="door"
-              role="button"
-              tabindex="-1"
-              aria-label="Open {n.title}"
-              onclick={(e) => {
-                e.stopPropagation();
-                ondrill(n.id);
-              }}
-            >
-              <rect x={n.x + n.w - 20} y={n.y + 7} width={17} height={17} rx={4} />
-              <text class="chev" x={n.x + n.w - 12} y={n.y + 20}>&rsaquo;</text>
-            </g>
-          {/if}
-        </g>
-      {/each}
       <!-- Conditions last, in their own pass: they are captions on top of
            the drawing, and a box painted over one is a caption you cannot
            read. -->
@@ -574,7 +701,12 @@
             <!-- HTML inside the SVG, because the browser already knows how
                  to cut a line at a word with an ellipsis and a hand-written
                  character budget would be a second, worse answer. -->
-            <foreignObject x={-PILL_MAX / 2} y={-9} width={PILL_MAX} height={18}>
+            <foreignObject
+              x={-Math.min(PILL_MAX, pillWidth(when.text)) / 2}
+              y={-9}
+              width={Math.min(PILL_MAX, pillWidth(when.text))}
+              height={18}
+            >
               <div xmlns="http://www.w3.org/1999/xhtml" class="pill" title={when.text}>
                 {when.text}
               </div>
@@ -615,7 +747,14 @@
     fill: none;
     stroke: var(--edge);
     stroke-width: 1.4;
+    /* Arrows are drawn over the boxes, because a link between two branches
+       is the interesting part and a box would otherwise swallow it. They
+       stay quiet so the nesting is what a reader sees first. */
+    opacity: 0.62;
     transition: opacity 140ms, stroke 140ms;
+  }
+  .edge.hot {
+    opacity: 1;
   }
   .edge.dim {
     opacity: 0.3;
@@ -722,42 +861,32 @@
     opacity: 0.4;
   }
 
-  .hull {
-    fill: color-mix(in srgb, var(--paper-sunken) 70%, transparent);
-    stroke: var(--line-strong);
-    stroke-width: 1;
-    stroke-dasharray: 3 3;
-  }
-  .node:hover .hull {
-    stroke: var(--accent);
-  }
-  .node.selected .hull {
-    stroke: var(--accent);
-    fill: var(--accent-soft);
-  }
-
-  .hull-label {
-    font: 600 10px var(--sans);
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    fill: var(--muted);
-    pointer-events: none;
-  }
-  .node.selected .hull-label {
-    fill: var(--accent);
-  }
-
-  .hull-count {
-    font: 9.5px var(--mono);
-    fill: var(--line-strong);
-    text-anchor: end;
-    pointer-events: none;
-  }
-
   .box {
     fill: color-mix(in srgb, var(--dom, var(--line)) 5%, var(--paper-raised));
     stroke: var(--line);
     stroke-width: 1;
+  }
+  /* A box that holds other boxes. It is drawn under them, so its fill has
+     to stay out of the way: a container that reads as heavy as a leaf
+     makes the picture look like a grid of frames. */
+  .nest {
+    fill: color-mix(in srgb, var(--dom, var(--line)) 4%, var(--paper-sunken));
+    stroke: var(--line-strong);
+    stroke-width: 1;
+  }
+  .node.group:hover .nest {
+    stroke: var(--accent);
+  }
+  .node.group.selected .nest {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+  .sub.via {
+    text-anchor: end;
+    fill: var(--muted);
+  }
+  .sub .via-word {
+    fill: var(--ink-2, var(--muted));
   }
   .lonely .box {
     stroke-dasharray: 3 3;

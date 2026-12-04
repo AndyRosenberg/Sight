@@ -24,15 +24,22 @@ export interface Subject {
   node: string | null;
   view: "flow" | "dsm" | "outline";
   pane: "story" | "code" | "session";
-  /** `flow` reads as a pipeline; `structure` reads as a filing system. */
+  /** `flow` nests by importance to what happens; `structure` by folder. */
   layout: "flow" | "structure";
   /** `from|to|kind` when the subject is a connection rather than a node. */
   edge: string | null;
   /** The session on screen, when the session pane is open. A session is a
    *  place in the work, so it belongs in the address bar like any other. */
   session: string | null;
-  /** The node the walk starts from. Rank becomes distance from here. */
+  /** Where the story starts, when a link says so. The bundle's walk decides
+   *  on its own, so this is only ever set by a link. */
   from: string | null;
+  /**
+   * Which end of the story to read from. A flow is the same system read
+   * either way, and this is a parameter of the request, not a switch: it
+   * belongs in the address bar and nowhere in the chrome.
+   */
+  direction: "top_down" | "bottom_up" | null;
   /** The story being read. A feature is a reading of the system, not a
    *  filter: flipping to another one changes which boxes are lit and what
    *  the pane says, and the address bar records which reading you are in. */
@@ -49,6 +56,7 @@ export const HOME: Subject = {
   edge: null,
   session: null,
   from: null,
+  direction: null,
   feature: null,
 };
 
@@ -66,6 +74,12 @@ export function fromQuery(search: string): Subject {
     edge: p.get("edge") || null,
     session: p.get("session") || null,
     from: p.get("from") || null,
+    direction:
+      p.get("direction") === "bottom_up"
+        ? "bottom_up"
+        : p.get("direction") === "top_down"
+          ? "top_down"
+          : null,
     feature: p.get("feature") || null,
   };
 }
@@ -80,6 +94,7 @@ export function toQuery(s: Subject): string {
   if (s.layout !== "flow") p.set("layout", s.layout);
   if (s.edge) p.set("edge", s.edge);
   if (s.from) p.set("from", s.from);
+  if (s.direction) p.set("direction", s.direction);
   if (s.feature) p.set("feature", s.feature);
   // Only while the session pane is open: the pane you are not reading
   // is not part of where you are.

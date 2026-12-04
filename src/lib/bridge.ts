@@ -71,8 +71,16 @@ export interface SliceNode {
   internal: number;
   /** The primary anchor's path, or empty. Lets a view filter by folder. */
   path: string;
-  /** Hops from the walk's origin. Null when this box is not on the walk. */
+  /**
+   * How important this box is to the flow: zero is the outermost box, the
+   * story itself, and each step in is something the flow needs. `null` means
+   * the flow never reaches it, and the view draws it apart.
+   */
   distance: number | null;
+  /** The box this one sits inside. Empty when it starts the story. */
+  inside: string;
+  /** The relation that nested it there, e.g. `calls`. Empty for a start. */
+  via: string;
   /** This box is part of the feature being read. Others are dimmed, not hidden. */
   in_feature: boolean;
   x: number;
@@ -105,8 +113,10 @@ export interface Slice {
   truncated: boolean;
   order: string;
   bounds: { x: number; y: number; w: number; h: number };
-  /** The node the walk started from, when the slice was asked for one. */
+  /** Where the story started. `null` when the layout found the ends itself. */
   origin: string | null;
+  /** `top_down` or `bottom_up`: which end of the story this picture is. */
+  direction: "top_down" | "bottom_up";
 }
 
 export interface Anchor {
@@ -236,10 +246,15 @@ export interface SliceQuery {
   scope?: string | null;
   feature?: string | null;
   limit?: number;
-  /** `flow` ranks by data flow; `structure` nests by domain. */
+  /** `flow` nests by importance; `structure` nests by domain. */
   layout?: "flow" | "structure";
-  /** A node id to walk from. Rank becomes hop distance, undirected. */
+  /** A node id to start the story from. Everything nests inside it. */
   from?: string | null;
+  /**
+   * Which end of the story to read from. Omit it and the reading's own flow
+   * view decides, and failing that the picture starts at the surface.
+   */
+  direction?: "top_down" | "bottom_up" | null;
 }
 
 export const workspace = () => call<WorkspaceInfo>("workspace");

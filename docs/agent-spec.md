@@ -28,7 +28,7 @@ This file is the contract. `sight spec` prints it. `sight brief <feature>` print
 - If the code does not exist yet, set `planned = true` on the anchor.
 - Do not write `views/` unless the brief asks. `flow`, `prose`, and `source` are the defaults.
 - Do not write SVG, HTML, or view scripts. The agent writes data, prose, and decisions.
-- Name the walk. `[walk] entry` in `workspace.toml` is the action a person takes — the click, the request, the keystroke — and `[walk] root` is the atomic thing everything else is made of, such as the table or the folder. Two ids, both real nodes. The window turns them into "from the click" and "from the table", which rank the picture by distance instead of by pipeline order. A bundle with no walk still draws; it just has no place to start reading.
+- Name the walk. `[walk] entry` in `workspace.toml` is the action a person takes — the click, the request, the keystroke — and `[walk] root` is the atomic thing everything else is made of, such as the table or the folder. Two ids, both real nodes. The flow is a nesting: read top-down it starts at `entry` and puts what that needs inside it, and read bottom-up it starts at `root` and puts what that moves inside it. A bundle with no walk still draws; it starts wherever the arrows do.
 - The files are the truth. Live mode is a courtesy to an open window, not a step in the build. If the app never hears about a write, the next person to open the workspace still sees the right thing.
 - If you add an environment variable, a secret, a feature flag, a scheduled job, or a one-shot script, it is a node with a schema, not a line buried in code. See below.
 

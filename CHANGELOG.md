@@ -2,6 +2,33 @@
 
 The version follows the format, not the app. See [docs/release.md](docs/release.md).
 
+## 0.1.3
+
+The flow became a story with a shape.
+
+**A flow is a nesting.** The outermost box is the flow itself, the boxes inside
+it are what it needs in the order it needs them, and each of those holds what it
+needs in turn. Depth is importance, so the outline alone tells the story. A box
+that holds nine things is drawn big, because it holds nine things. Nothing is
+dropped: a box the flow cannot reach is drawn apart and dimmed, and a pan finds
+it. See [ADR 0019](docs/decisions/0019-the-flow-is-a-nesting.md).
+
+**Two directions, one tree.** Top-down starts at what a person experiences and
+nests inward to the end result; bottom-up starts at the work itself and nests
+outward to what it moves. The direction is a parameter of the request —
+`?direction=bottom_up`, `sight view flow --direction bottom_up`, or a feature's
+flow view `options.direction` — and never a switch in the chrome.
+
+**The relation is written on the box.** A nested box says how it got there
+("calls", "feeds", "opens") instead of drawing an arrow that says the same
+thing, and a condition on that relation hangs above its title.
+
+**Readable at a glance.** The picture opens as large as it can while still
+showing the story, with a floor below which labels stop being readable, and it
+starts at the left and the top of a picture too big to fit rather than in the
+middle of it. A caption settles near the arrow it belongs to or stays where it
+is, instead of sliding down the page to find empty room.
+
 ## 0.1.2
 
 Every story in the bundle, not just the first one.

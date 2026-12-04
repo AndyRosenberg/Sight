@@ -181,6 +181,7 @@ fn route(method: &str, path: &str, query: &str, body: &[u8], root: &Path) -> Res
                 limit: q.get("limit").and_then(|v| v.parse().ok()),
                 layout: q.get("layout"),
                 from: q.get("from"),
+                direction: q.get("direction"),
             },
         )?)?,
         "/api/node" => {

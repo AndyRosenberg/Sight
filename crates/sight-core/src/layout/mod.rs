@@ -1,9 +1,10 @@
 //! Placement: where the boxes go.
 //!
-//! Two layouts, one question each. `flow` answers "what happens, in what
-//! order" and is the default, because the first thing a reader wants from
-//! a picture of a system is the path through it. `structure` answers "what
-//! belongs to what" and draws containers around their children.
+//! Two layouts, one question each. `flow` answers "what happens, and what
+//! matters most" and is the default, because the first thing a reader wants
+//! from a picture of a system is the story of it: the most important thing
+//! outermost, and everything it needs nested inside, in the order it is
+//! needed. `structure` answers "what belongs to what" and draws folders.
 //!
 //! Neither is a solver. Both are deterministic single passes over the
 //! index, so the same bundle draws the same picture on every machine and
@@ -17,6 +18,39 @@ use std::collections::HashMap;
 use crate::index::Index;
 
 pub use tree::{LEAF_H, LEAF_W, PAD, TITLE_H};
+
+/// Which end of the story the picture starts from. A flow is the same
+/// system either way; what changes is what sits at the outside of the
+/// picture, and therefore what a reader sees first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Direction {
+    /// Start at what a person experiences and nest the consequences inside
+    /// it. The outside of the picture is the surface; the inside is the
+    /// result. This is the default because a reader arrives from outside.
+    #[default]
+    TopDown,
+    /// Start at the most important thing happening under the hood and nest
+    /// what it touches inside it. The outside of the picture is the work;
+    /// the inside is everything that work moves.
+    BottomUp,
+}
+
+impl Direction {
+    pub fn parse(name: &str) -> Option<Direction> {
+        match name.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "top_down" | "topdown" => Some(Direction::TopDown),
+            "bottom_up" | "bottomup" => Some(Direction::BottomUp),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Direction::TopDown => "top_down",
+            Direction::BottomUp => "bottom_up",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -69,13 +103,17 @@ pub struct Placement {
     /// Nodes the layout actually placed. Flow mode drops containers,
     /// because a container has no position of its own in a pipeline.
     pub drawn: Vec<u32>,
-    /// The column each node landed in, when the layout has columns.
+    /// How deep in the picture a node sits: its column in a pipeline, its
+    /// importance in a flow. Zero is the outside.
     pub ranks: HashMap<u32, u32>,
-    /// Hops from the walk's origin, for the nodes the origin can reach.
-    /// Empty when the picture is a pipeline rather than a walk. A node
-    /// missing from this map is not part of the walk: the layout still
-    /// places it, past everything the walk does reach, but it is not one
-    /// of the steps and a view should not present it as one.
+    /// The box this box sits inside, in flow mode. A container in structure
+    /// mode is a folder, which is a different claim, so it is not here.
+    pub parent: HashMap<u32, u32>,
+    /// Hops from where the story starts, which is the same number as how
+    /// deep in the picture the box sits: zero is the outermost box, and the
+    /// flow itself. A node missing from this map is not part of the story.
+    /// The layout still places it, apart from the tree, but a view should
+    /// not present it as a step.
     pub distance: HashMap<u32, u32>,
 }
 
@@ -86,6 +124,7 @@ impl Placement {
             children: HashMap::new(),
             drawn: Vec::new(),
             ranks: HashMap::new(),
+            parent: HashMap::new(),
             distance: HashMap::new(),
         }
     }
@@ -113,10 +152,11 @@ pub fn place(
     drawn: &[u32],
     edges: &[(u32, u32)],
     mode: Mode,
-    origin: Option<u32>,
+    start: Option<u32>,
+    direction: Direction,
 ) -> Placement {
     match mode {
-        Mode::Flow => flow::place(idx, drawn, edges, origin),
+        Mode::Flow => flow::place(idx, drawn, edges, start, direction),
         Mode::Structure => tree::place(idx, drawn),
     }
 }

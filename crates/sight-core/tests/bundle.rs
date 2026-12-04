@@ -74,6 +74,17 @@ impl Fixture {
         self
     }
 
+    /// The two ends of the workspace's own story.
+    fn walk(&self, entry: &str, root: &str) -> &Self {
+        let path = self.dir.join(".sight/workspace.toml");
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str(&format!(
+            "\n[walk]\nentry = \"{entry}\"\nroot = \"{root}\"\n"
+        ));
+        std::fs::write(path, text).unwrap();
+        self
+    }
+
     /// One feature: a story, a beat, and a map that names the parts it is about.
     fn feature(&self, id: &str, map: &str) -> &Self {
         let dir = self.dir.join(".sight/features").join(id);
@@ -249,6 +260,7 @@ fn a_slice_puts_children_inside_their_parent() {
             limit: None,
             layout: Some("structure".into()),
             from: None,
+            direction: None,
         },
     )
     .unwrap();
@@ -285,6 +297,7 @@ fn a_leaf_carries_the_path_its_story_talks_about() {
             limit: None,
             layout: Some("structure".into()),
             from: None,
+            direction: None,
         },
     )
     .unwrap();
@@ -513,6 +526,7 @@ fn a_walk_ranks_by_hops_from_its_origin() {
             limit: None,
             layout: Some("flow".into()),
             from: Some("a.two".into()),
+            direction: None,
         },
     )
     .unwrap();
@@ -535,7 +549,7 @@ fn a_walk_ranks_by_hops_from_its_origin() {
 }
 
 #[test]
-fn no_walk_means_no_origin_and_no_distance() {
+fn no_walk_still_starts_the_story_where_the_arrows_do() {
     let f = Fixture::new("no-walk");
     f.file("src/a.rs")
         .node("a", "domain", None)
@@ -550,8 +564,15 @@ fn no_walk_means_no_origin_and_no_distance() {
     )
     .unwrap();
 
-    assert!(slice.origin.is_none());
-    assert!(slice.nodes.iter().all(|n| n.distance.is_none()));
+    // A bundle that names no walk still gets a picture, because a picture
+    // that refuses to draw is worse than one that starts at the only place
+    // left to start: the boxes nothing points at.
+    assert!(slice.origin.is_none(), "the bundle named no start");
+    assert_eq!(slice.direction, "top_down");
+    assert!(
+        slice.nodes.iter().any(|n| n.distance == Some(0)),
+        "something is the outside of the picture"
+    );
 }
 
 #[test]
@@ -726,4 +747,171 @@ fn a_bundle_opened_by_a_relative_path_still_finds_its_files() {
 
     let node = api::node(&relative, "a.one").unwrap();
     assert!(!node.story.is_empty(), "and so is a node's story");
+}
+
+/// Three modules in a line and a fourth nothing points at.
+fn a_line(name: &str) -> Fixture {
+    let f = Fixture::new(name);
+    for (id, path) in [
+        ("a.one", "src/one.rs"),
+        ("a.two", "src/two.rs"),
+        ("a.three", "src/three.rs"),
+        ("b.four", "src/four.rs"),
+    ] {
+        f.file(path).node(id, "module", Some(path));
+    }
+    f.node("a", "domain", None).node("b", "domain", None);
+    f.map(
+        "a",
+        "[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\n\n[[edges]]\nfrom = \"a.two\"\nto = \"a.three\"\nkind = \"reads\"\n",
+    );
+    f.walk("a.one", "a.three");
+    f
+}
+
+fn flow(f: &Fixture, direction: Option<&str>) -> sight_core::slice::Slice {
+    api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 2,
+            layout: Some("flow".into()),
+            direction: direction.map(str::to_string),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+fn at<'a>(slice: &'a sight_core::slice::Slice, id: &str) -> &'a sight_core::slice::SliceNode {
+    slice.nodes.iter().find(|n| n.id == id).unwrap()
+}
+
+#[test]
+fn the_flow_nests_what_matters_and_draws_the_rest_apart() {
+    let f = a_line("nesting");
+    let slice = flow(&f, None);
+
+    assert_eq!(slice.direction, "top_down", "the default is the surface");
+    assert_eq!(slice.origin.as_deref(), Some("a.one"));
+
+    // Importance is distance from the start: the outside of the picture is
+    // the thing that begins the story.
+    assert_eq!(at(&slice, "a.one").distance, Some(0));
+    assert_eq!(at(&slice, "a.two").distance, Some(1));
+    assert_eq!(at(&slice, "a.three").distance, Some(2));
+
+    // Containment says what the flow needs. Nothing is deleted.
+    assert_eq!(at(&slice, "a.two").inside, "a.one");
+    assert_eq!(at(&slice, "a.three").inside, "a.two");
+    assert_eq!(at(&slice, "a.one").inside, "");
+    assert_eq!(
+        at(&slice, "b.four").distance,
+        None,
+        "the flow never reaches it"
+    );
+    assert_eq!(at(&slice, "b.four").inside, "");
+    assert_eq!(slice.nodes.len(), 4, "a box the flow misses is still drawn");
+}
+
+#[test]
+fn a_box_sits_inside_the_box_that_needed_it() {
+    let f = a_line("containment");
+    let slice = flow(&f, None);
+
+    for node in &slice.nodes {
+        let Some(parent) = slice.nodes.iter().find(|n| n.id == node.inside) else {
+            continue;
+        };
+        assert!(
+            node.x >= parent.x
+                && node.y >= parent.y
+                && node.x + node.w <= parent.x + parent.w + 0.01
+                && node.y + node.h <= parent.y + parent.h + 0.01,
+            "{} is inside {} but not drawn inside it",
+            node.id,
+            parent.id
+        );
+        assert!(
+            node.w < parent.w && node.h < parent.h,
+            "a box that holds something is bigger than what it holds"
+        );
+    }
+
+    // And a box outside the story does not land on top of it.
+    let outside = at(&slice, "b.four");
+    let story = at(&slice, "a.one");
+    assert!(
+        outside.y >= story.y + story.h,
+        "the boxes the flow never reaches are drawn apart, not on top"
+    );
+}
+
+#[test]
+fn bottom_up_starts_at_the_other_end() {
+    let f = a_line("bottom-up");
+    let slice = flow(&f, Some("bottom_up"));
+
+    assert_eq!(slice.direction, "bottom_up");
+    assert_eq!(
+        slice.origin.as_deref(),
+        Some("a.three"),
+        "the walk's root is the end that reads inward"
+    );
+    assert_eq!(at(&slice, "a.three").distance, Some(0));
+    assert_eq!(at(&slice, "a.two").inside, "a.three");
+    assert_eq!(at(&slice, "a.one").inside, "a.two");
+}
+
+#[test]
+fn the_relation_that_nested_a_box_is_written_on_it() {
+    let f = a_line("via");
+    let slice = flow(&f, None);
+
+    assert_eq!(at(&slice, "a.one").via, "", "the story starts here");
+    assert_eq!(at(&slice, "a.two").via, "calls");
+    assert_eq!(at(&slice, "a.three").via, "reads");
+    assert_eq!(at(&slice, "b.four").via, "");
+}
+
+#[test]
+fn a_flow_view_can_ask_to_be_read_from_the_inside_out() {
+    let f = a_line("view-option");
+    let dir = f.repo().join(".sight/features/002-inside");
+    std::fs::create_dir_all(dir.join("beats")).unwrap();
+    std::fs::write(
+        dir.join("feature.toml"),
+        "schema = 1\nid = \"002-inside\"\nkind = \"feature\"\ntitle = \"Inside\"\nobjective = \"Read the work.\"\nstatus = \"active\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("map.toml"), "schema = 1\n").unwrap();
+    std::fs::write(
+        dir.join("story.md"),
+        "## Before\n\nOne.\n\n## Pressure\n\nTwo.\n\n## Decision\n\nThree.\n\n## Cost\n\nFour.\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("beats/01-one.md"), "The first beat.\n").unwrap();
+    std::fs::create_dir_all(dir.join("views")).unwrap();
+    std::fs::write(
+        dir.join("views/flow.toml"),
+        "schema = 1\nid = \"flow\"\nlayer = \"visual\"\ntype = \"flow\"\ntitle = \"Flow\"\nsource = \"map.toml\"\noptions = { direction = \"bottom_up\" }\n",
+    )
+    .unwrap();
+
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 2,
+            feature: Some("002-inside".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        slice.direction, "bottom_up",
+        "a reading that was written inward opens inward for every reader"
+    );
+
+    // A caller that says what it wants still gets it.
+    let asked = flow(&f, Some("top_down"));
+    assert_eq!(asked.direction, "top_down");
 }

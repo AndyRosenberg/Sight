@@ -182,7 +182,7 @@ id = "flow"
 layer = "visual"
 type = "flow"
 source = "map.toml"
-options = { direction = "LR" }
+options = { direction = "top_down" }
 ```
 
 The three v1 types are `flow`, `prose`, and `source`. Later types are additive. An unknown type falls back to the default for its layer. See [views](views.md).

@@ -87,7 +87,7 @@ root = "workspace.folder"      # the atom everything is made of
 - `narrative` budgets are hard caps enforced by `sight check`.
 - `vocabulary.edge_kinds` is the allowlist for every map. `vocabulary.ignored_env` lists environment variables the coverage check does not require a `config` node for.
 - A key this version does not read is a warning, not a silent no-op (`workspace.unknown_key`).
-- `walk` names two places to start reading, and both are node ids. `entry` is the action a person takes — the click, the request, the keystroke — and `root` is the atomic thing everything else is built from, such as the table or the folder. A picture ranked from a start reads as a story; ranked from the beginning of the pipeline it reads as a machine. A walk that names a node the bundle does not have is an error (`walk.unknown`), because a start the map cannot draw is a button that rearranges the picture around nothing.
+- `walk` names two places to start reading, and both are node ids. `entry` is the action a person takes — the click, the request, the keystroke — and `root` is the atomic thing everything else is built from, such as the table or the folder. A flow read top-down starts at `entry` and nests inward; read bottom-up it starts at `root` and nests outward. A walk that names a node the bundle does not have is an error (`walk.unknown`), because a start the map cannot draw is a button that rearranges the picture around nothing.
 
 ### Two repositories, one map
 
@@ -343,13 +343,14 @@ layer = "visual"          # visual | narrative | code
 type = "flow"             # registered view type
 title = "Flow"
 source = "map.toml"
-options = { direction = "LR", group_by = "domain" }
+options = { direction = "top_down", group_by = "domain" }
 ```
 
 - `id` is unique within the feature or node.
 - `source` must exist and be compatible with the type. It is relative to the folder that contains `views/`.
 - An unknown `type` is a warning and falls back to the default for its layer.
 - `layout.toml` belongs to the `flow` view; views that do not need positions ignore it.
+- `options.direction` is `top_down` or `bottom_up` and decides which end of the story a flow view opens from. A reader who names a direction in the request overrides it.
 - See [views](views.md) for the visual and narrative types.
 
 ## `decisions/`

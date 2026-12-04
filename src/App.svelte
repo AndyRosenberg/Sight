@@ -48,8 +48,16 @@
   /** Every session in the bundle; the active one gets a chip in the header. */
   let sessions = $state<SessionInfo[]>([]);
   let openSession = $state<string | null>(null);
-  /** The node the walk starts from, when the picture is a walk. */
+  /**
+   * Where the story starts, when the reader asked for a place. The bundle
+   * decides this on its own — its walk names both ends — so this is only
+   * ever set by a link, which is what makes "start here" shareable.
+   */
   let from = $state<string | null>(null);
+  /** Which end of the flow the reader asked for, or null for the bundle's own
+   *  answer. Never a switch in the chrome: a flow view that was written
+   *  inward opens inward, and a link may ask for either. */
+  let direction = $state<"top_down" | "bottom_up" | null>(null);
   /** The story being read, when the reader picked one. Null means the first,
    *  which is the reading a bundle opens on. */
   let feature = $state<string | null>(null);
@@ -86,20 +94,6 @@
    *  first story in the folder. */
   const current = $derived(info?.features.find((f) => f.id === feature) ?? null);
 
-  /** The walk this picture can be read along. A feature names its own when
-   *  it has one, because a feature is a smaller story with a smaller start. */
-  const walk = $derived.by(() => {
-    const own = current?.walk;
-    if (own && (own.entry || own.root)) return own;
-    return info?.walk ?? { entry: null, root: null };
-  });
-
-  /** Press the same start again to go back to the pipeline. */
-  function walkFrom(id: string | null) {
-    if (!id) return;
-    apply({ ...subject, from: from === id ? null : id }, true);
-  }
-
   const activeSession = $derived(sessions.find((s) => s.status === "active") ?? null);
   const session = $derived(sessions.find((s) => s.id === openSession) ?? null);
 
@@ -114,6 +108,7 @@
     edge: edgeKey,
     session: openSession,
     from,
+    direction,
     feature,
   });
   /** Node ids the filter bar matched, or null when nothing is filtered. */
@@ -139,6 +134,7 @@
       pane = start.pane;
       layout = start.layout;
       from = start.from;
+      direction = start.direction;
       feature = start.feature;
 
       info = await api.workspace();
@@ -216,9 +212,9 @@
   async function apply(next: nav.Subject, push = true) {
     // A node has to be on the page to be read, so asking for one raises
     // the level to where it is drawn rather than selecting an absence.
-    // A walk does not: the slice promotes its origin to the box that
-    // contains it, so pressing "from the click" on the domain level ranks
-    // the domains instead of jumping into the modules.
+    // A start does not: the slice promotes it to the box that contains it,
+    // so a story that starts at a module still starts somewhere visible at
+    // the domain level instead of dragging the reader into the modules.
     const depth = next.node ? next.node.split(".").length : 0;
     next = { ...next, level: Math.max(next.level, depth) };
     level = next.level;
@@ -227,6 +223,7 @@
     pane = next.pane;
     layout = next.layout;
     from = next.from;
+    direction = next.direction;
     feature = next.feature;
     // Going back to a session link has to land on that session, and
     // leaving the pane does not forget which one you were reading.
@@ -263,7 +260,7 @@
   }
 
   async function reload() {
-    data = await api.slice({ level, feature: current?.id, scope, layout, from });
+    data = await api.slice({ level, feature: current?.id, scope, layout, from, direction });
   }
 
   /** The feature's own prose, which is what the pane says when nothing is
@@ -293,6 +290,7 @@
     void scope;
     void layout;
     void from;
+    void direction;
     void current;
     if (info) reload().catch((e) => (error = String(e)));
   });
@@ -525,44 +523,22 @@
       {#if info && info.errors > 0}
         <span class="bad">{info.errors} errors</span>
       {/if}
-      {#if view === "flow" && (walk.entry || walk.root)}
-        <div
-          class="tabs walk"
-          title="Rank every box by how far it sits from a start. Press the same one again to go back to the pipeline."
-        >
-          {#if walk.entry}
-            <button
-              data-on={from === walk.entry}
-              title="Start at {walk.entry}, the action a person takes"
-              onclick={() => walkFrom(walk.entry)}
-            >
-              from the click
-            </button>
-          {/if}
-          {#if walk.root}
-            <button
-              data-on={from === walk.root}
-              title="Start at {walk.root}, the atom everything else is made of"
-              onclick={() => walkFrom(walk.root)}
-            >
-              from the table
-            </button>
-          {/if}
-        </div>
-      {/if}
       {#if view === "flow"}
-        <div class="tabs layout" title="How the boxes are arranged">
+        <div
+          class="tabs layout"
+          title="Nested by importance to what happens, or by the folders the code is filed in"
+        >
           <button
             data-on={layout === "flow"}
             onclick={() => apply({ ...subject, layout: "flow" }, false)}
           >
-            pipeline
+            nested
           </button>
           <button
             data-on={layout === "structure"}
             onclick={() => apply({ ...subject, layout: "structure" }, false)}
           >
-            domains
+            folders
           </button>
         </div>
       {/if}

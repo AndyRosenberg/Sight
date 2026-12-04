@@ -50,9 +50,20 @@ pub struct SliceNode {
     /// The primary anchor's path, or empty. A view that filters by folder
     /// needs this on the node; asking per box would be one request each.
     pub path: String,
-    /// Hops from the walk's origin, when the slice was asked for one. `None`
-    /// means the picture is the pipeline, not a walk.
+    /// How important this box is to the flow: zero is the outermost box, the
+    /// story itself, and each step in is a thing the flow needs. `None` means
+    /// the flow never reaches this box, and the view draws it apart.
     pub distance: Option<u32>,
+    /// The box this box sits inside. Empty for the boxes that start the
+    /// story, and for the boxes the flow never reaches. Containment is the
+    /// claim the picture makes, so a view never has to infer it from
+    /// rectangles that happen to overlap.
+    pub inside: String,
+    /// The relation that brought this box inside the box that holds it.
+    /// Empty for the boxes that start the story. A nested picture has no
+    /// room for an arrow between a box and the box that holds it, so the
+    /// relation is written where the reader looks for it.
+    pub via: String,
     /// This box is part of the story the reader chose. False means the box
     /// belongs to another feature, and the view dims it rather than hiding
     /// it, because a story that removes the rest of the system teaches a
@@ -90,9 +101,11 @@ pub struct Slice {
     pub truncated: bool,
     pub order: &'static str,
     pub bounds: Rect,
-    /// The node the walk started from, echoed so a view can say what row
-    /// zero means without asking again.
+    /// The node the story started from, echoed so a view can say what the
+    /// outside of the picture means without asking again.
     pub origin: Option<String>,
+    /// Which end of the story the picture was drawn from.
+    pub direction: &'static str,
 }
 
 pub struct Request<'a> {
@@ -108,8 +121,11 @@ pub struct Request<'a> {
     /// Which placement to compute. Flow is the default because a picture of
     /// a program should show the path through it, not the filing system.
     pub mode: crate::layout::Mode,
-    /// The walk's origin. Rank becomes distance from here, undirected.
+    /// Where the story starts. `None` lets the layout find the ends of the
+    /// graph, which is the only answer available to a bundle with no walk.
     pub from: Option<&'a str>,
+    /// Which end of the story to start from.
+    pub direction: crate::layout::Direction,
 }
 
 impl Default for Request<'_> {
@@ -123,6 +139,7 @@ impl Default for Request<'_> {
             layout: None,
             mode: crate::layout::Mode::default(),
             from: None,
+            direction: crate::layout::Direction::default(),
         }
     }
 }
@@ -155,12 +172,11 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
     // Placement. Authored positions in layout.toml override it, because
     // layout never affects meaning and deleting it only changes the picture.
     let arcs: Vec<(u32, u32)> = coarse.edges.iter().map(|e| (e.src, e.dst)).collect();
-    // A walk starts at a place, and a level may not draw that place: at level
-    // one the click sits inside a domain box, and the box is the thing the
-    // reader can see. So the origin is the deepest drawn node that contains
-    // the id asked for. A walk works at every zoom instead of dragging the
-    // reader into a level they did not ask for, and the legend names the box
-    // the ranking actually started from.
+    // A story starts at a place, and a level may not draw that place: at
+    // level one the thing a person clicks sits inside a domain box, and the
+    // box is what the reader can see. So the start is the deepest drawn node
+    // that contains the id asked for. A story works at every zoom instead of
+    // dragging the reader into a level they did not ask for.
     let origin = req.from.and_then(|id| {
         coarse
             .nodes
@@ -172,7 +188,8 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
             })
             .max_by_key(|&i| idx.name(i).len())
     });
-    let placement = crate::layout::place(idx, &coarse.nodes, &arcs, req.mode, origin);
+    let placement =
+        crate::layout::place(idx, &coarse.nodes, &arcs, req.mode, origin, req.direction);
     // Flow mode drops containers, so the nodes it placed are the nodes to
     // draw. Structure mode draws everything it was given.
     if req.mode == crate::layout::Mode::Flow {
@@ -184,6 +201,28 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
         coarse.internal.retain(|(i, _)| keep.contains(i));
     }
     let internal: std::collections::HashMap<u32, u32> = coarse.internal.iter().copied().collect();
+
+    // The relation that nested each box inside its parent. A nested picture
+    // has no room for an arrow between a box and the box that holds it, so
+    // the arrow becomes a word on the child.
+    let mut between: std::collections::HashMap<(u32, u32), usize> =
+        std::collections::HashMap::new();
+    for e in &coarse.edges {
+        let key = (e.src.min(e.dst), e.src.max(e.dst));
+        between.entry(key).or_insert(e.sample as usize);
+    }
+    let via: std::collections::HashMap<u32, String> = placement
+        .parent
+        .iter()
+        .map(|(&node, &parent)| {
+            let key = (node.min(parent), node.max(parent));
+            let kind = between
+                .get(&key)
+                .map(|&r| idx.edge_kind_name(idx.edges[r].kind).to_string())
+                .unwrap_or_default();
+            (node, kind)
+        })
+        .collect();
 
     // Authored positions pin leaves. A container is always derived from its
     // children, because a container's rectangle is a claim about what is
@@ -288,6 +327,12 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
             id,
             path: idx.path(i).to_string(),
             distance: placement.distance.get(&i).copied(),
+            inside: placement
+                .parent
+                .get(&i)
+                .map(|&p| idx.name(p).to_string())
+                .unwrap_or_default(),
+            via: via.get(&i).cloned().unwrap_or_default(),
         });
     }
 
@@ -355,6 +400,7 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
         order: "state,kind,id",
         bounds,
         origin: origin.map(|i| idx.name(i).to_string()),
+        direction: req.direction.as_str(),
     }
 }
 

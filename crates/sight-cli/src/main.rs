@@ -97,8 +97,9 @@ fn help() {
 
   sight check [path]              validate, exit 1 on any error
   sight levels [path]             every level and its density
-  sight view flow [--level N]     the flow at a level, as JSON
-                [--from ID]       rank by distance from a node
+  sight view flow [--level N]     the flow at a level, nested by importance
+                [--from ID]       start the story at a node
+                [--direction D]   top_down (default) or bottom_up
   sight nodes [path]              every node id, kind, and title
   sight show <id>                 one node, its anchors, and its story
   sight serve [--port 7878]       the same core over HTTP, for the frontend
@@ -116,8 +117,10 @@ fn help() {
 
 Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --print  --path PATH
        --actor NAME  --title TEXT  --closure  --strict  --from ID|entry|root
+       --direction top_down|bottom_up
 
-  --from      a node id, or `entry`/`root` for the walk the bundle declares
+  --from      a node id, or `entry`/`root` for the two ends a walk declares
+  --direction which end of the story the flow starts from; top_down by default
   --closure   judge the change against the session, not the whole bundle
   --strict    a warning is a failure, for CI and for the agent contract"
     );
@@ -415,6 +418,22 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
         .and_then(|id| ws.feature(id))
         .or_else(|| ws.features.first());
 
+    // Which end of the story: the flag, else the reading's own flow view,
+    // else the reader arrives from outside. Same order the window uses, so
+    // the terminal and the picture never disagree about what they show.
+    let direction = flags
+        .direction
+        .as_deref()
+        .and_then(sight_core::layout::Direction::parse)
+        .or_else(|| {
+            feature
+                .and_then(|f| f.views.iter().find(|v| v.ty == "flow"))
+                .and_then(|v| v.options.get("direction"))
+                .and_then(|v| v.as_str())
+                .and_then(sight_core::layout::Direction::parse)
+        })
+        .unwrap_or_default();
+
     // `--from entry` and `--from root` are the names the bundle declares,
     // so a caller does not have to know the id to ask the same question the
     // window asks. Anything else is taken as a node id.
@@ -425,7 +444,11 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
     let from = match flags.from.as_deref() {
         Some("entry") => walk.entry.clone(),
         Some("root") => walk.root.clone(),
-        other => other.map(str::to_string),
+        Some(other) => Some(other.to_string()),
+        None => match direction {
+            sight_core::layout::Direction::TopDown => walk.entry.clone(),
+            sight_core::layout::Direction::BottomUp => walk.root.clone(),
+        },
     };
     if flags.from.is_some() && from.is_none() {
         anyhow::bail!(
@@ -439,6 +462,7 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
         map: feature.and_then(|f| f.map.as_ref()),
         layout: feature.map(|f| &f.layout),
         from: from.as_deref(),
+        direction,
         ..Request::default()
     };
     let slice = slice::build(&index, &req);
@@ -458,25 +482,65 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
                 String::new()
             }
         );
+        println!("reading {}", slice.direction.replace('_', "-"));
         if let Some(origin) = &slice.origin {
-            println!("walking from {origin}");
+            println!("story starts at {origin}");
         }
+        // The picture is nesting, so the list is indentation: a box sits one
+        // step in from the box that needed it, and a box the flow never
+        // reaches sits at the margin under a line.
+        let by_id: std::collections::HashMap<&str, &sight_core::slice::SliceNode> =
+            slice.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let mut kids: std::collections::HashMap<&str, Vec<&sight_core::slice::SliceNode>> =
+            std::collections::HashMap::new();
+        let mut roots = Vec::new();
         for n in &slice.nodes {
+            match by_id.get(n.inside.as_str()) {
+                Some(&parent) => kids.entry(parent.id.as_str()).or_default().push(n),
+                None => roots.push(n),
+            }
+        }
+        for list in kids.values_mut() {
+            list.sort_by(|a, b| a.x.total_cmp(&b.x));
+        }
+        roots.sort_by(|a, b| {
+            a.distance
+                .unwrap_or(u32::MAX)
+                .cmp(&b.distance.unwrap_or(u32::MAX))
+                .then(a.x.total_cmp(&b.x))
+        });
+        fn show(
+            node: &sight_core::slice::SliceNode,
+            step: usize,
+            kids: &std::collections::HashMap<&str, Vec<&sight_core::slice::SliceNode>>,
+        ) {
+            let indent = if node.distance.is_some() {
+                "  ".repeat(step + 1)
+            } else {
+                "    ".to_string()
+            };
+            let via = if node.via.is_empty() {
+                String::new()
+            } else {
+                format!("{:<12}", node.via)
+            };
             println!(
-                "  {:<10} {:<28} {:<9} {}{}",
-                n.kind,
-                n.id,
-                n.state,
-                match n.distance {
-                    Some(d) => format!("{d}  {}", n.title),
-                    None => n.title.clone(),
-                },
-                if n.children > 0 {
-                    format!("  +{}", n.children)
-                } else {
-                    String::new()
-                }
+                "{indent}{via}{:<10} {:<28} {:<9} {}",
+                node.kind, node.id, node.state, node.title
             );
+            if let Some(list) = kids.get(node.id.as_str()) {
+                for kid in list {
+                    show(kid, step + 1, kids);
+                }
+            }
+        }
+        let mut apart = false;
+        for node in &roots {
+            if node.distance.is_none() && !apart {
+                println!("  not in this flow");
+                apart = true;
+            }
+            show(node, 0, &kids);
         }
     }
     Ok(())
@@ -539,9 +603,12 @@ struct Flags {
     actor: Option<String>,
     /// The title, when a positional would be awkward.
     title: Option<String>,
-    /// The node a flow ranks away from. `--from entry` and `--from root`
-    /// mean the walk the bundle declares.
+    /// The node a flow starts from. `--from entry` and `--from root` mean
+    /// the two ends the bundle's walk declares.
     from: Option<String>,
+    /// Which end of the story to read from: `top_down` (default) or
+    /// `bottom_up`.
+    direction: Option<String>,
     positional: Vec<String>,
 }
 
@@ -584,6 +651,7 @@ impl Flags {
                 "--actor" => f.actor = value(),
                 "--title" => f.title = value(),
                 "--from" => f.from = value(),
+                "--direction" => f.direction = value(),
                 _ if !arg.starts_with("--") => f.positional.push(arg.to_string()),
                 // A flag nobody reads is worse than a flag that fails: it
                 // looks like it did something. `sight check --strict` was

@@ -12,13 +12,13 @@ Status: `0.1.2`, and it runs. The desktop app opens a repository, draws the syst
 
 ## What it looks like
 
-The map is a pipeline: data enters at the top and every column is a later moment. Colour is the domain, because the pipeline decides where a box goes and the domain is what you would otherwise lose. A dashed arrow carries a condition, and the pill on it says the condition in a sentence.
+The map is a nesting. The outermost box is the flow itself, the boxes inside it are what it needs in the order it needs them, and each of those holds what it needs in turn. Depth is importance, so the outlines alone tell the story. Colour is the domain. A dashed arrow carries a condition, and the pill on it says the condition in a sentence.
 
 ![The whole system as a flow](docs/images/map.png)
 
-The pipeline answers "what happens next". It does not answer "what does *this* do", because its beginning is the beginning of the machine and not the beginning of your question. So a bundle can name a walk — the click a person takes, and the table everything is stored in — and the picture ranks itself by distance from that start instead. Boxes it cannot reach stay on the page, dimmed: a filter hides, a walk ranks.
+A nesting reads from either end, and which end you want is a fact about your question rather than about the code. Top-down starts at what a person experiences — the click, the request, the keystroke — and nests inward toward the result. Bottom-up starts at the work itself and nests outward toward what it moves. It is a parameter of the request, not a switch: `?direction=bottom_up`, or `sight view flow --direction bottom_up`. Boxes the flow cannot reach stay on the page, dimmed: a filter hides, a flow nests.
 
-![The same system read from the click](docs/images/walk.png)
+![The same system read from the inside out](docs/images/directions.png)
 
 A bundle usually tells more than one story, and the header names the one you are reading. Picking another lights the parts it is about and leaves the rest of the system on the page at a lower weight — dimmed, never hidden, because a picture that removes the other four domains teaches a reader that the system is smaller than it is. With no story picked, the map is the whole system: every box lit, no change marked. A change only exists relative to a story, so nothing claims to be new until you choose one.
 

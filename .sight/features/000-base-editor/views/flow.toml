@@ -4,4 +4,4 @@ layer = "visual"
 type = "flow"
 title = "Base editor flow"
 source = "map.toml"
-options = { direction = "LR", group_by = "domain" }
+options = { direction = "top_down", group_by = "domain" }

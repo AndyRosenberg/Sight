@@ -56,10 +56,10 @@ In live mode, the open view updates as the agent writes. A new node fades in; a 
 The URL is the subject, so every place in the app has one, and a link is a place:
 
 ```text
-?level=3&scope=core&node=core.check&view=flow&pane=story&layout=flow&edge=core.check|ops.check|triggers&session=002-the-download&feature=001-let-them-in
+?level=3&scope=core&node=core.check&view=flow&pane=story&layout=flow&direction=bottom_up&edge=core.check|ops.check|triggers&session=002-the-download&feature=001-let-them-in
 ```
 
-`from` is a node id, and it turns the picture into a walk: rank becomes distance from that node. `level` and `scope` say how deep and where. `node` is what is selected, `edge` is `from|to|kind` when the subject is a connection. `pane` says which of the three readings is open, and `session` says which session the session pane is showing — only while that pane is open, because the pane you are not reading is not part of where you are. `feature` is the story being read. A feature is a reading of the same code, so flipping to another one is a navigation: the address bar records it, the back button returns to the reading you left, and the map lights the parts that story is about while the rest of the system stays on screen at a lower weight.
+`direction` is `top_down` or `bottom_up` and says which end of the story the flow is read from. `from` is a node id, and it starts the story there instead of wherever the bundle's walk or the arrows put it. `level` and `scope` say how deep and where. `node` is what is selected, `edge` is `from|to|kind` when the subject is a connection. `pane` says which of the three readings is open, and `session` says which session the session pane is showing — only while that pane is open, because the pane you are not reading is not part of where you are. `feature` is the story being read. A feature is a reading of the same code, so flipping to another one is a navigation: the address bar records it, the back button returns to the reading you left, and the map lights the parts that story is about while the rest of the system stays on screen at a lower weight.
 
 With no `feature` the map is the whole system, with every box lit and no change marked. A change only exists relative to a story, so nothing claims to be added or removed until a reader picks one.
 
@@ -88,7 +88,7 @@ layer = "visual"          # visual | narrative | code
 type = "flow"             # registered view type
 title = "Flow"
 source = "map.toml"       # the resource this view projects
-options = { direction = "LR", group_by = "domain", level = "auto" }
+options = { direction = "top_down", group_by = "domain", level = "auto" }
 ```
 
 - `id` is unique within the feature or node.
@@ -108,13 +108,26 @@ Layout stays separate. `layout.toml` positions a `flow` view and is ignored by v
 
 A directed graph of the feature or domain. Nodes are modules, classes, functions, types, variables, and externals. Edges are calls, reads, writes, ownership, and the rest of the vocabulary.
 
-The flow ranks by pipeline order by default: a node sits one row below its furthest input, so the page reads as the order of events. A **walk** replaces that rank with distance from a start the bundle names, which is what makes the picture a story about one place rather than a diagram of the whole machine. See [0017](decisions/0017-walks.md).
+A flow is a story with a shape, not a scatter of boxes. The outermost box is the flow itself. The boxes inside it are the things the flow needs, in the order it needs them, and each of those holds what it needs in turn. Depth is importance, so a reader who looks at nothing but the outlines still reads the story.
+
+The same tree reads in two directions, and the direction is a parameter of the request, never a switch:
 
 ```bash
-sight view flow --from entry    # rank by hops from the walk's entry
-sight view flow --from root     # ... or from the atomic thing
-sight view flow --from core.load
+sight view flow                          # top-down: what a person meets first
+sight view flow --direction bottom_up     # the other end: what the system is made of
+sight view flow --from web.flow           # start the story at a node
+sight view flow --direction bottom_up --from workspace.folder
 ```
+
+**Top-down** starts at what a person experiences — the click, the request, the keystroke — and nests inward toward the end result. **Bottom-up** starts at the work itself and nests outward toward what it moves. Neither is more true. They are the same system read from opposite ends, and which one a reader wants is a fact about the reader, so it belongs in the address and not in the chrome.
+
+The start is chosen in this order: an explicit `from`, then the walk's `entry` for top-down and its `root` for bottom-up, then the graph's own ends, and finally the busiest node if the flow is a loop.
+
+Nothing is dropped. A box the flow cannot reach is drawn apart from the story and dimmed, and a pan finds it.
+
+The boxes inside a box carry the relation that put them there, as a word on the box: "calls", "feeds", "opens". The arrow that would say the same thing is not drawn, because the nesting already says it. A condition on that relation hangs above the box's title.
+
+See [0019](decisions/0019-the-flow-is-a-nesting.md).
 
 Visual grammar:
 

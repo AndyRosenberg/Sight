@@ -1,400 +1,331 @@
-//! Flow: rank the nodes by how far the data has travelled.
+//! Flow: the story of what happens, drawn as nesting.
 //!
-//! A picture of a program should answer "what happens next". That is a
-//! direction, and a direction is a rank: the number of steps from the
-//! beginning of the pipeline. Everything at rank 0 is where data enters,
-//! rank 1 consumes it, and so on. Columns then read left to right as the
-//! order of events, which is the one thing a grid of domains can never
-//! show.
+//! A flow is not a scatter of boxes with arrows between them. It is a story,
+//! and a story has a shape: the most important thing in it is the outermost
+//! box, and everything the story needs in order to happen sits inside that
+//! box, in the order it is needed. A reader who can see the shape can tell
+//! what happens without reading a label, and the labels are there to confirm
+//! what the shape already said.
 //!
-//! Layered layout, four passes, no solver:
+//! The shape comes from distance. Start at the place the story starts, take
+//! one step out along every relation, and the place you reach first is the
+//! place that matters first. That walk makes a spanning tree, and the tree is
+//! the picture: depth in the tree is importance to the flow, so the outermost
+//! box is the flow itself and the boxes inside it are what the flow needs.
 //!
-//! 1. Break cycles. A dependency graph of a live system always has one —
-//!    the loader reads the model, the model names the loader — and a
-//!    ranking needs a DAG. Back edges are found by depth-first search and
-//!    ignored for ranking only. They are still drawn, because a cycle is
-//!    information, not an error.
-//! 2. Rank by longest path. A node sits one column right of its furthest
-//!    input, so an edge never points backwards and every path is as long
-//!    as it really is.
-//! 3. Order within a column by barycentre. Four sweeps, alternating
-//!    direction, each column sorted by the average position of its
-//!    neighbours. This is the cheapest crossing reduction that still
-//!    settles, and it is stable: ties keep the id order.
-//! 4. Place. A rank is a row, not a column: data enters at the top and the
-//!    page is read downwards, which is the order prose is read in and the
-//!    shape that fits a landscape window. Rows are centred against the
-//!    widest one, so the picture reads as a shape rather than a staircase.
+//! Two directions read the same tree. Top-down starts at the thing a person
+//! experiences and nests the consequences inside it, so the outside of the
+//! picture is the surface and the inside is the result. Bottom-up starts at
+//! the thing the system is really doing and nests what that touches inside
+//! it. Neither is more true; they answer different questions, and the caller
+//! says which one it asked.
+//!
+//! Sizes are honest. A leaf is the smallest box that reads at a glance, and a
+//! container is exactly its children plus a band for the title and padding to
+//! breathe, so no box is ever bigger than what it holds. Children wrap at
+//! three leaves a row, which keeps the width of the whole picture bounded by
+//! its depth instead of by its node count: a bundle ten times larger gets
+//! taller, not wider, and a picture that fits today keeps fitting.
+//!
+//! Nothing is dropped. A node the flow never reaches is not part of the
+//! story, but it is still part of the system, so it is drawn apart from the
+//! tree and dimmed. A flow that deletes the rest of the system teaches a
+//! reader that the system is smaller than it is.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::index::Index;
 
-use super::{children_of, Box2, Placement};
+use super::{children_of, Box2, Direction, Placement};
 
-pub const NODE_W: f32 = 208.0;
-pub const NODE_H: f32 = 52.0;
-/// Space between ranks, which is space between moments: tall enough for an
-/// edge to be seen as a direction rather than as a line between neighbours.
-pub const RANK_GAP: f32 = 68.0;
-/// Space between two boxes in the same rank. They are alternatives at the
-/// same moment, so they sit shoulder to shoulder.
-pub const SIBLING_GAP: f32 = 28.0;
+/// The smallest box that reads at a glance. Below this a title wraps and the
+/// picture stops being skimmable, which is the one thing it is for.
+pub const LEAF_W: f32 = 208.0;
+pub const LEAF_H: f32 = 52.0;
+/// The band at the top of a box that holds something. The title lives at
+/// the top of it and a condition hangs at the bottom of it, so the story
+/// below starts clear of both. A band is nearly a leaf's height, which is
+/// what makes nesting read as one rhythm rather than as two.
+pub const BAND_H: f32 = 48.0;
+pub const PAD: f32 = 16.0;
+pub const GAP: f32 = 16.0;
+pub const ROW_GAP: f32 = 14.0;
+/// Space between two trees when the flow starts in more than one place.
+pub const ROOT_GAP: f32 = 40.0;
+/// Distance from the top-left of the picture to the first box.
 pub const ORIGIN: f32 = 48.0;
-/// Sweeps of the barycentre heuristic. Two is visibly worse, six is not
-/// visibly better, and this runs on every level change.
-const SWEEPS: usize = 4;
+/// Space between the story and the boxes that are not in it.
+pub const APART: f32 = 72.0;
+/// The widest a row of children may get before it wraps.
+pub const ROW_W: f32 = LEAF_W * 3.0 + GAP * 2.0;
 
-pub fn place(idx: &Index, drawn: &[u32], edges: &[(u32, u32)], origin: Option<u32>) -> Placement {
+pub fn place(
+    idx: &Index,
+    drawn: &[u32],
+    edges: &[(u32, u32)],
+    start: Option<u32>,
+    direction: Direction,
+) -> Placement {
     let children = children_of(idx, drawn);
 
-    // A container has no step of its own: it is a folder. Drawing it in a
-    // pipeline would put a filing cabinet in the middle of the data.
+    // A container is not a step. At the level a reader asked for, a box that
+    // holds other drawn boxes is the filing system, and the flow is what
+    // happens between the things filed. The nesting in this picture is
+    // importance, not folders.
     let mut steps: Vec<u32> = drawn
         .iter()
         .copied()
-        .filter(|node| !children.contains_key(node))
+        .filter(|n| !children.contains_key(n))
         .collect();
     steps.sort_by_key(|&i| idx.name(i).to_string());
-
     if steps.is_empty() {
         return Placement::empty();
     }
 
-    let mut out = Placement {
-        boxes: HashMap::with_capacity(steps.len()),
-        children: HashMap::new(),
-        drawn: steps.clone(),
-        ranks: HashMap::new(),
-        distance: HashMap::new(),
-    };
-
-    let index_of: HashMap<u32, usize> = steps
-        .iter()
-        .enumerate()
-        .map(|(pos, &node)| (node, pos))
-        .collect();
+    let slot: HashMap<u32, usize> = steps.iter().enumerate().map(|(s, &n)| (n, s)).collect();
     let n = steps.len();
 
-    // Only edges between two drawn steps can rank anything.
-    let mut arcs: Vec<(usize, usize)> = Vec::with_capacity(edges.len());
-    for &(src, dst) in edges {
-        if let (Some(&a), Some(&b)) = (index_of.get(&src), index_of.get(&dst)) {
-            if a != b {
-                arcs.push((a, b));
-            }
-        }
-    }
-    arcs.sort_unstable();
-    arcs.dedup();
-
-    let back = back_edges(n, &arcs);
-    let forward: Vec<(usize, usize)> = arcs
-        .iter()
-        .copied()
-        .filter(|arc| !back.contains(arc))
-        .collect();
-
-    // A walk ranks by distance from where the reader started, not by how
-    // long the longest path is. Both are "how far along", and they answer
-    // different questions: the pipeline asks what happens next, the walk
-    // asks what this click touches first.
-    let mut walk: HashMap<u32, u32> = HashMap::new();
-    let rank = match origin.and_then(|node| index_of.get(&node).copied()) {
-        Some(start) => {
-            let (rank, reached) = rank_by_distance(n, &arcs, start);
-            for (pos, &node) in steps.iter().enumerate() {
-                if let Some(hops) = reached[pos] {
-                    walk.insert(node, hops);
-                }
-            }
-            rank
-        }
-        None => rank_by_longest_path(n, &forward),
-    };
-    let columns = order_columns(n, &rank, &forward);
-    let placed = position(&columns, n);
-
-    for (pos, &node) in steps.iter().enumerate() {
-        let area = placed[pos];
-        out.boxes.insert(node, area);
-        out.ranks.insert(node, rank[pos]);
-    }
-    out.distance = walk;
-    out
-}
-
-/// Arcs that point back into the current search path. Ignored for ranking,
-/// drawn like any other edge: a cycle in a dependency graph is a fact about
-/// the system, and hiding it would make the picture lie.
-fn back_edges(n: usize, arcs: &[(usize, usize)]) -> std::collections::HashSet<(usize, usize)> {
-    let mut out: HashMap<usize, Vec<usize>> = HashMap::new();
-    for &(a, b) in arcs {
-        out.entry(a).or_default().push(b);
-    }
-    let mut state = vec![0u8; n]; // 0 unseen, 1 on the stack, 2 done
-    let mut back = std::collections::HashSet::new();
-
-    // Iterative, because a deep graph should not decide the stack size.
-    for root in 0..n {
-        if state[root] != 0 {
+    // One arc per pair, so a pair of nodes that talk to each other six times
+    // does not make six neighbours.
+    let mut forward: HashSet<(usize, usize)> = HashSet::new();
+    let mut near: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(a, b) in edges {
+        let (Some(&a), Some(&b)) = (slot.get(&a), slot.get(&b)) else {
+            continue;
+        };
+        if a == b || !forward.insert((a, b)) {
             continue;
         }
-        let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
-        state[root] = 1;
-        while let Some(&mut (node, ref mut cursor)) = stack.last_mut() {
-            let kids = out.get(&node);
-            let next = kids.and_then(|k| k.get(*cursor)).copied();
-            match next {
-                Some(child) => {
-                    *cursor += 1;
-                    match state[child] {
-                        0 => {
-                            state[child] = 1;
-                            stack.push((child, 0));
-                        }
-                        1 => {
-                            back.insert((node, child));
-                        }
-                        _ => {}
-                    }
-                }
-                None => {
-                    state[node] = 2;
-                    stack.pop();
-                }
-            }
-        }
-    }
-    back
-}
-
-/// Longest path from a source, so an edge never runs backwards and a node
-/// sits one column past its furthest input rather than its nearest.
-fn rank_by_longest_path(n: usize, forward: &[(usize, usize)]) -> Vec<u32> {
-    let mut indegree = vec![0usize; n];
-    let mut out: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for &(a, b) in forward {
-        out[a].push(b);
-        indegree[b] += 1;
-    }
-
-    let mut touched = vec![false; n];
-    for &(a, b) in forward {
-        touched[a] = true;
-        touched[b] = true;
-    }
-
-    let mut rank = vec![0u32; n];
-    let mut queue: std::collections::VecDeque<usize> =
-        (0..n).filter(|i| indegree[*i] == 0).collect();
-    while let Some(node) = queue.pop_front() {
-        for &next in &out[node] {
-            rank[next] = rank[next].max(rank[node] + 1);
-            indegree[next] -= 1;
-            if indegree[next] == 0 {
-                queue.push_back(next);
-            }
-        }
-    }
-
-    // A node with no edges has no rank, and putting every such node in
-    // column zero would read as "these all happen first". They sit in a
-    // trailing column instead: present, not yet part of the pipeline.
-    let deepest = rank.iter().copied().max().unwrap_or(0);
-    for i in 0..n {
-        if !touched[i] {
-            rank[i] = deepest + 1;
-        }
-    }
-    rank
-}
-
-/// Hops from the origin, ignoring direction.
-///
-/// The arrows still say which way the call goes; the rank says how far the
-/// consequence has travelled. Direction is dropped because a click's
-/// consequences run both ways — the handler calls a service, and the
-/// service was called by the handler — and a rank that only followed
-/// arrows would put half the story in a trailing column.
-///
-/// Anything the origin cannot reach is not part of the walk. It sits one
-/// rank past the furthest thing that is, so it is visible and clearly
-/// elsewhere rather than mixed in at rank zero.
-fn rank_by_distance(
-    n: usize,
-    arcs: &[(usize, usize)],
-    origin: usize,
-) -> (Vec<u32>, Vec<Option<u32>>) {
-    let mut near: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for &(a, b) in arcs {
         near[a].push(b);
         near[b].push(a);
     }
 
-    let mut rank = vec![u32::MAX; n];
-    rank[origin] = 0;
-    let mut queue = std::collections::VecDeque::from([origin]);
-    while let Some(node) = queue.pop_front() {
-        for &next in &near[node] {
-            if rank[next] == u32::MAX {
-                rank[next] = rank[node] + 1;
-                queue.push_back(next);
-            }
+    let roots = pick_roots(
+        &steps,
+        &near,
+        &forward,
+        start.and_then(|s| slot.get(&s).copied()),
+        direction,
+    );
+    let (parent, depth) = walk(&near, &roots);
+
+    // Order children the way the flow reaches them: what a box does comes
+    // before what is done to it when the story runs outward, and the reverse
+    // when it runs inward. Ties break on id so two runs agree.
+    let mut kids: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (s, p) in parent.iter().enumerate() {
+        if let Some(p) = *p {
+            kids[p].push(s);
         }
     }
-
-    // The walk is the part that was reached. The rest is the wall: placed
-    // one row past the furthest step, so it is visible and clearly not on
-    // the way, but reported as `None` rather than as a distance, because
-    // "four hops away" would be a lie about a node with no path at all.
-    let farthest = rank
-        .iter()
-        .copied()
-        .filter(|r| *r != u32::MAX)
-        .max()
-        .unwrap_or(0);
-    let reached: Vec<Option<u32>> = rank
-        .iter()
-        .map(|r| if *r == u32::MAX { None } else { Some(*r) })
-        .collect();
-    for r in rank.iter_mut() {
-        if *r == u32::MAX {
-            *r = farthest + 1;
-        }
-    }
-    (rank, reached)
-}
-
-/// Columns of node positions, ordered to keep neighbours near each other.
-fn order_columns(n: usize, rank: &[u32], forward: &[(usize, usize)]) -> Vec<Vec<usize>> {
-    let depth = rank.iter().copied().max().unwrap_or(0) as usize + 1;
-    let mut columns: Vec<Vec<usize>> = vec![Vec::new(); depth];
-    for i in 0..n {
-        columns[rank[i] as usize].push(i);
-    }
-
-    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
-    let mut succs: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for &(a, b) in forward {
-        preds[b].push(a);
-        succs[a].push(b);
-    }
-
-    // Position of each node in its column, updated after every sort.
-    let mut pos = vec![0f32; n];
-    for column in &columns {
-        for (i, &node) in column.iter().enumerate() {
-            pos[node] = i as f32;
-        }
-    }
-
-    for sweep in 0..SWEEPS {
-        let down = sweep % 2 == 0;
-        let range: Vec<usize> = if down {
-            (1..depth).collect()
-        } else {
-            (0..depth.saturating_sub(1)).rev().collect()
-        };
-        for r in range {
-            let neighbours = |node: usize| -> &Vec<usize> {
-                if down {
-                    &preds[node]
-                } else {
-                    &succs[node]
-                }
+    for list in kids.iter_mut() {
+        list.sort_by_key(|&k| {
+            let outward = forward.contains(&(parent[k].unwrap_or(k), k));
+            let first = match direction {
+                Direction::TopDown => !outward,
+                Direction::BottomUp => outward,
             };
-            let mut keyed: Vec<(f32, usize, usize)> = columns[r]
-                .iter()
-                .map(|&node| {
-                    let near = neighbours(node);
-                    let key = if near.is_empty() {
-                        pos[node]
-                    } else {
-                        near.iter().map(|&k| pos[k]).sum::<f32>() / near.len() as f32
-                    };
-                    (key, node, r)
-                })
-                .collect();
-            keyed.sort_by(|a, b| {
-                a.0.partial_cmp(&b.0)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then(a.1.cmp(&b.1))
-            });
-            columns[r] = keyed.into_iter().map(|(_, node, _)| node).collect();
-            for (i, &node) in columns[r].iter().enumerate() {
-                pos[node] = i as f32;
-            }
-        }
+            (first, steps[k])
+        });
     }
-    columns
-}
 
-/// Rows become boxes. Every rank is a horizontal band, centred against the
-/// widest one so a narrow stage sits in the middle of the page.
-fn position(columns: &[Vec<usize>], n: usize) -> Vec<Box2> {
-    let mut out = vec![Box2::default(); n];
-    let widest = columns
+    // Size from the leaves up: a container is its children plus a band and
+    // padding, so a box is never larger than what it actually holds.
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&s| (std::cmp::Reverse(depth[s]), steps[s]));
+    let mut size: Vec<(f32, f32)> = vec![(LEAF_W, LEAF_H); n];
+    let mut rows: Vec<Vec<Vec<usize>>> = vec![Vec::new(); n];
+    for &s in &order {
+        if kids[s].is_empty() {
+            continue;
+        }
+        let mut packed: Vec<Vec<usize>> = Vec::new();
+        let mut row: Vec<usize> = Vec::new();
+        let mut row_w = 0.0f32;
+        for &k in &kids[s] {
+            let kw = size[k].0;
+            if !row.is_empty() && row_w + GAP + kw > ROW_W {
+                packed.push(std::mem::take(&mut row));
+                row_w = 0.0;
+            }
+            row_w += if row.is_empty() { kw } else { GAP + kw };
+            row.push(k);
+        }
+        if !row.is_empty() {
+            packed.push(row);
+        }
+        let widest = packed
+            .iter()
+            .map(|r| r.iter().map(|&k| size[k].0).sum::<f32>() + GAP * (r.len() as f32 - 1.0))
+            .fold(0.0f32, f32::max);
+        let tall: f32 = packed
+            .iter()
+            .map(|r| r.iter().map(|&k| size[k].1).fold(0.0f32, f32::max))
+            .sum::<f32>()
+            + ROW_GAP * (packed.len() as f32 - 1.0);
+        size[s] = (widest + PAD * 2.0, BAND_H + tall + PAD);
+        rows[s] = packed;
+    }
+
+    // Place from the outside in. Children start below the band, left to
+    // right, so reading order is the order the flow reaches them.
+    let mut boxes: Vec<Box2> = vec![Box2::default(); n];
+    let mut x = ORIGIN;
+    for &root in &roots {
+        place_at(root, x, ORIGIN, &rows, &size, &mut boxes);
+        x += size[root].0 + ROOT_GAP;
+    }
+
+    // What the flow never reaches is drawn apart, below the story, in the
+    // same reading order. It is not part of what happens, and the picture
+    // says so by not putting it inside.
+    let story_bottom = roots
         .iter()
-        .map(|c| c.len() as f32 * NODE_W + c.len().saturating_sub(1) as f32 * SIBLING_GAP)
+        .map(|&r| boxes[r].bottom())
         .fold(0.0f32, f32::max);
-
-    for (r, rank) in columns.iter().enumerate() {
-        let width = rank.len() as f32 * NODE_W + rank.len().saturating_sub(1) as f32 * SIBLING_GAP;
-        let left = ORIGIN + (widest - width) / 2.0;
-        for (i, &node) in rank.iter().enumerate() {
-            out[node] = Box2 {
-                x: left + i as f32 * (NODE_W + SIBLING_GAP),
-                y: ORIGIN + r as f32 * (NODE_H + RANK_GAP),
-                w: NODE_W,
-                h: NODE_H,
-            };
+    let mut apart: Vec<usize> = (0..n)
+        .filter(|&s| parent[s].is_none() && !roots.contains(&s))
+        .collect();
+    apart.sort_by_key(|&s| steps[s]);
+    let (mut ax, mut ay) = (ORIGIN, story_bottom + APART);
+    for s in apart {
+        if ax > ORIGIN && ax + LEAF_W > ORIGIN + ROW_W {
+            ax = ORIGIN;
+            ay += LEAF_H + GAP;
         }
+        boxes[s] = Box2 {
+            x: ax,
+            y: ay,
+            w: LEAF_W,
+            h: LEAF_H,
+        };
+        ax += LEAF_W + GAP;
+    }
+
+    let mut out = Placement::empty();
+    for (s, &node) in steps.iter().enumerate() {
+        out.boxes.insert(node, boxes[s]);
+        out.drawn.push(node);
+        out.ranks.insert(node, depth[s]);
+        if let Some(p) = parent[s] {
+            out.parent.insert(node, steps[p]);
+            out.distance.insert(node, depth[s]);
+        }
+    }
+    // The roots are rank zero: the outermost box is the story itself.
+    for &root in &roots {
+        out.distance.insert(steps[root], 0);
     }
     out
 }
 
+/// Where the story starts. An explicit start wins, because a reader who
+/// pointed at a box meant it. Otherwise the bundle's walk decides: the thing
+/// a person does for top-down, the thing the system is made of for
+/// bottom-up. A bundle with no walk still gets a picture, so the flow starts
+/// where the arrows do: the boxes nothing points at, or, reading inward, the
+/// boxes that point at nothing.
+fn pick_roots(
+    steps: &[u32],
+    near: &[Vec<usize>],
+    forward: &HashSet<(usize, usize)>,
+    start: Option<usize>,
+    direction: Direction,
+) -> Vec<usize> {
+    if let Some(s) = start {
+        return vec![s];
+    }
+    let n = steps.len();
+    let mut incoming = vec![false; n];
+    let mut outgoing = vec![false; n];
+    for &(a, b) in forward {
+        outgoing[a] = true;
+        incoming[b] = true;
+    }
+    let ends: Vec<usize> = (0..n)
+        .filter(|&s| match direction {
+            Direction::TopDown => !incoming[s],
+            Direction::BottomUp => !outgoing[s],
+        })
+        .collect();
+    // Every box has an arrow in and an arrow out: the flow is a loop, and
+    // the only honest place to start a loop is anywhere. The first box in
+    // id order is stable and the reader can see the cycle for what it is.
+    if ends.is_empty() {
+        return vec![(0..n).max_by_key(|&s| near[s].len()).unwrap_or(0)];
+    }
+    ends
+}
+
+/// Distance from the starts, undirected. The first box to reach another one
+/// is its parent, which is what makes the tree read as a story rather than as
+/// a shortest-path table: a box belongs to the nearest thing that needed it.
+fn walk(near: &[Vec<usize>], roots: &[usize]) -> (Vec<Option<usize>>, Vec<u32>) {
+    let n = near.len();
+    let mut parent: Vec<Option<usize>> = vec![None; n];
+    let mut depth: Vec<u32> = vec![0; n];
+    let mut seen = vec![false; n];
+    let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    for &r in roots {
+        seen[r] = true;
+        queue.push_back(r);
+    }
+    while let Some(s) = queue.pop_front() {
+        let mut next = near[s].clone();
+        next.sort_unstable();
+        for t in next {
+            if !seen[t] {
+                seen[t] = true;
+                parent[t] = Some(s);
+                depth[t] = depth[s] + 1;
+                queue.push_back(t);
+            }
+        }
+    }
+    (parent, depth)
+}
+
+fn place_at(
+    s: usize,
+    x: f32,
+    y: f32,
+    rows: &[Vec<Vec<usize>>],
+    size: &[(f32, f32)],
+    boxes: &mut [Box2],
+) {
+    boxes[s] = Box2 {
+        x,
+        y,
+        w: size[s].0,
+        h: size[s].1,
+    };
+    let mut cy = y + BAND_H;
+    for row in &rows[s] {
+        let mut cx = x + PAD;
+        for &k in row {
+            place_at(k, cx, cy, rows, size, boxes);
+            cx += size[k].0 + GAP;
+        }
+        cy += row.iter().map(|&k| size[k].1).fold(0.0f32, f32::max) + ROW_GAP;
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::rank_by_distance;
-
-    /// 0 → 1 → 2 → 3, plus 4, which nothing touches.
-    fn chain() -> Vec<(usize, usize)> {
-        vec![(0, 1), (1, 2), (2, 3)]
-    }
+    use super::*;
 
     #[test]
-    fn distance_counts_hops_both_ways() {
-        // From 2: 1 and 3 are one hop, 0 is two, and 4 is nowhere.
-        let (rank, reached) = rank_by_distance(5, &chain(), 2);
-        assert_eq!(&rank[..4], &[2, 1, 0, 1]);
-        assert_eq!(&reached[..4], &[Some(2), Some(1), Some(0), Some(1)]);
-    }
-
-    #[test]
-    fn an_arrow_pointing_at_the_origin_is_still_one_hop() {
-        // The same chain drawn backwards ranks the same, because a click's
-        // consequences run in both directions.
-        let backwards: Vec<(usize, usize)> = chain().iter().map(|&(a, b)| (b, a)).collect();
-        assert_eq!(
-            rank_by_distance(5, &backwards, 2).0,
-            rank_by_distance(5, &chain(), 2).0
-        );
-    }
-
-    #[test]
-    fn what_the_origin_cannot_reach_sits_past_the_end() {
-        // 4 is unreachable, so it goes one rank past the furthest thing
-        // that is reachable. Rank zero would claim it happens first.
-        let (rank, reached) = rank_by_distance(5, &chain(), 2);
-        assert_eq!(rank[4], 3);
-        // And it is not given a distance: "three hops away" would be a lie
-        // about a node with no path at all.
-        assert_eq!(reached[4], None);
-    }
-
-    #[test]
-    fn the_origin_is_rank_zero() {
-        assert_eq!(rank_by_distance(5, &chain(), 0).0[0], 0);
+    fn a_container_is_its_children_plus_a_band() {
+        // Two leaves side by side inside one container.
+        let size = [(LEAF_W, LEAF_H), (LEAF_W, LEAF_H), (0.0, 0.0)];
+        let rows = vec![vec![], vec![], vec![vec![0, 1]]];
+        let mut boxes = vec![Box2::default(); 3];
+        let mut size = size;
+        size[2] = (LEAF_W * 2.0 + GAP + PAD * 2.0, BAND_H + LEAF_H + PAD);
+        place_at(2, 0.0, 0.0, &rows, &size, &mut boxes);
+        assert_eq!(boxes[2].w, LEAF_W * 2.0 + GAP + PAD * 2.0);
+        assert_eq!(boxes[0].x, PAD);
+        assert_eq!(boxes[0].y, BAND_H);
+        assert_eq!(boxes[1].x, PAD + LEAF_W + GAP);
     }
 }
