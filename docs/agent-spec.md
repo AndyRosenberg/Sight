@@ -164,7 +164,7 @@ optional = true
 
 A condition is never a node. It has no independent identity, and a box for it would double the count to say what a caption already says.
 
-`cardinality` is `one` or `many` for the target side. `optional` means the arrow may be absent, and it needs `cardinality`. When several edges collapse into one line between two hulls, the merged edge carries none of their attributes — there is no honest way to pick which of nine conditions survived.
+`cardinality` is `one` or `many` for the target side. `optional` means the arrow may be absent, and it needs `cardinality`. When several edges collapse into one line between two boxes, the merged edge carries none of their attributes — there is no honest way to pick which of nine conditions survived.
 
 ### 4b. `edges/<id>.md`
 
@@ -272,7 +272,14 @@ Write it before you close the session. A closed session with no story is a warni
 
 ## Complete example
 
-See the live files in this repository:
+`examples/ledger/` is a small Python program with a bundle that passes `sight check` with no errors and no warnings. It is five nodes, two domains, one feature, one edge story, and a walk, and it is short enough to read in one sitting. Start there. The rest of these pointers are the larger bundle this repository uses on itself:
+
+- Bundle: `examples/ledger/.sight/`
+- Node with an anchor: `examples/ledger/.sight/nodes/ledger/store/node.toml`
+- Feature with beats: `examples/ledger/.sight/features/000-totals-by-currency/`
+- Edge with a condition: `examples/ledger/.sight/nodes/ledger/map.toml` and `edges/asks-for-a-total.md`
+
+The files in this repository, for a bundle with more shapes in it:
 
 - Node: `.sight/nodes/shell/app/node.toml` and `story.md`
 - Domain map: `.sight/nodes/shell/map.toml`
@@ -285,6 +292,75 @@ See the live files in this repository:
 - Live mode: `docs/live.md`
 
 Imitate these. Do not invent a new structure.
+
+## Every rule, by code
+
+`sight check` puts a code on every complaint. This table is the whole list. A test in `crates/sight-core/tests/rules.rs` reads the checker's own source and fails when the checker grows a code that is missing here, or when a row names a code the checker never emits, so the table cannot drift from the code in either direction.
+
+`error` fails the build. `warning` passes `sight check` and fails `sight check --strict`, which is what CI runs.
+
+| Code | Level | The rule |
+|---|---|---|
+| `anchor.built` | warning | The anchor says `planned = true` and the file exists. Drop the flag. |
+| `anchor.kind` | error | The kind before the colon is not one of `class`, `function`, `method`, `type`, `variable`, `constant`, `field`, `module`, `decl`. |
+| `anchor.missing` | error | A node with no `[[anchors]]` entry. Every node points at the code that makes it true. |
+| `anchor.outside` | error | The path resolves outside `code.roots`, so the window cannot open it. Open Sight on a folder that contains both. |
+| `anchor.path` | error | The path does not exist under `code.roots`. |
+| `anchor.symbol` | warning | The file exists and the symbol is not in it. Rename the symbol, anchor the line, or set `planned = true`. |
+| `bundle.parse` | error | A file did not parse. The message carries the parser's line and column. |
+| `decision.chosen` | error | A closed decision names no `chosen` option. |
+| `decision.id` | error | `id` does not match the file name. |
+| `decision.options` | warning | Fewer than two options. A decision with one option is a note. |
+| `decision.status` | error | `status` is not `open` or `closed`. |
+| `docs.link` | error | A relative Markdown link points at a file that does not exist. |
+| `edge.bad_cardinality` | error | `cardinality` is not `one` or `many`. |
+| `edge.empty_when` | error | `when = ""`. Drop the key or say the condition. |
+| `edge.long_when` | error | `when` runs past twelve words. It is read on the arrow. |
+| `edge.no_story` | error | An edge named with `id` has no `edges/<id>.md`. |
+| `edge.optional_without_cardinality` | error | `optional` with no `cardinality`. `0..1` needs the `1`. |
+| `edge.orphan` | warning | An `edges/<id>.md` file that no edge in the same folder declares. |
+| `edge.when_no_story` | warning | An edge carries a `when` and no story behind it. Name the edge and write `edges/<id>.md`. |
+| `edge.when_voice` | error | `when` does not open with When, If, Unless, Once, or While, or it names no actor. Write the sentence a person would say. |
+| `fact.missing` | error | A runtime node is missing a fact its kind requires. See the tables in `docs/actors.md`. |
+| `feature.id` | error | `id` does not match the folder name. |
+| `feature.map.beat` | error | The map names a beat with no `beats/<n>-<slug>.md`. |
+| `feature.map.edge` | error | An edge end is not in the map's `[[nodes]]` list. |
+| `feature.map.edge.kind` | error | An edge kind that is not in `[vocabulary] edge_kinds`. |
+| `feature.map.unknown` | error | The map names a node that does not exist. |
+| `feature.objective` | error | `objective` is empty. One sentence, the thing the work achieves. |
+| `feature.story` | error | The feature has no `story.md`. |
+| `feature.story.unlinked` | error | A runtime or declared node in the map is not linked once from the feature story. |
+| `feature.untold` | warning | `--closure` only: a changed file that no node anchors. |
+| `job.runs` | error | `job.runs` names something that is not a node. |
+| `layout.extra` | error | `layout.toml` holds a position for a node that is not at this level. Warning on a node map. |
+| `layout.missing` | error | A drawn node has no position. |
+| `layout.parse` | error | `layout.toml` did not parse. |
+| `map.edge.floating` | error | An edge on a domain map touches no node in that map. |
+| `map.edge.kind` | error | An edge kind that is not in `[vocabulary] edge_kinds`. |
+| `map.edge.unknown` | error | An edge end is not a known node. |
+| `map.outside` | warning | A domain map names a node that lives in another domain. |
+| `map.unknown` | error | A map names a node that does not exist. |
+| `node.duplicate` | error | Two folders claim the same id. |
+| `node.id` | error | `id` does not match the folder path. `shell.app` lives at `nodes/shell/app/`. |
+| `node.story` | error | The node has no `story.md`. |
+| `node.title` | error | `title` is empty. |
+| `prose.banned` | error | A banned phrase. Rewrite the sentence; do not add it to the allowlist. |
+| `prose.budget` | error | The story runs past its word budget. |
+| `prose.bullets` | error | A bullet list in prose. A story is sentences. |
+| `prose.buries` | error | The story opens with a formula that could open any other file. Open with the claim. |
+| `prose.heading` | error | A heading in a node story. Feature and session stories may use headings. |
+| `prose.link` | error | `[[target]]` names no node or feature. |
+| `prose.passive` | error | Passive voice. An error when `by` names the actor, a warning when the actor is missing. Put the actor in front of the verb. |
+| `prose.restates` | warning | The first sentence repeats the summary word for word. Start after it. |
+| `secret.anchor` | error | A secret anchored at a file that holds a value. Anchor the template or the schema. |
+| `session.multiple_active` | error | More than one session is `active`. Close all but one. |
+| `session.no_base` | warning | The session records no `base` commit. `sight session start` reads it from git. |
+| `session.no_story` | warning | A closed session with no `story.md`. A session without a story is a branch name. |
+| `view.layer` | error | A view `layer` outside the set `docs/views.md` lists. |
+| `view.source` | error | A view names a source file that does not exist. |
+| `view.type` | warning | An unknown view type. The view falls back to `flow`. |
+| `walk.unknown` | error | `[walk]` names a node that does not exist. A walk starts at a place the map draws. |
+| `workspace.unknown_key` | warning | A top-level key this version does not read. |
 
 ## Common failures
 

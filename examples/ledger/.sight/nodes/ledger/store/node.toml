@@ -1,0 +1,10 @@
+schema = 1
+id = "ledger.store"
+kind = "class"
+title = "Store"
+summary = "One book on disk: read every entry, append one, write the whole file back."
+tags = ["python", "files"]
+
+[[anchors]]
+path = "ledger/store.py"
+symbol = "class:Store"

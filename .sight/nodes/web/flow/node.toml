@@ -2,7 +2,7 @@ schema = 1
 id = "web.flow"
 kind = "module"
 title = "Flow"
-summary = "Boxes, hulls, and edges on a canvas."
+summary = "Nested boxes, their relations, and the arrows between them."
 tags = ["flow", "svg"]
 
 [[anchors]]

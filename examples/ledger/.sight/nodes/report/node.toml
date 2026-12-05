@@ -1,0 +1,6 @@
+schema = 1
+id = "report"
+kind = "domain"
+title = "Report"
+summary = "The arithmetic a book needs, kept away from the file that holds it."
+tags = ["domain", "python"]

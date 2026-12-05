@@ -102,6 +102,10 @@ export interface SliceEdge {
   optional: boolean;
   /** Prose exists for this arrow, so it is worth opening. */
   has_story: boolean;
+  /** The declared edge behind this arrow, when there is exactly one. A coarse
+   *  level draws the pair of boxes; the story belongs to the declared edge. */
+  source: string;
+  target: string;
 }
 
 export interface Slice {

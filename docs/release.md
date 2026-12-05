@@ -32,8 +32,8 @@ The bar is an agent that has never seen Sight reading `docs/agent-spec.md` and p
 - [x] The spec is one file, written for a reader with no context.
 - [x] `sight brief --feature` gives an agent its objective, its nodes, its edges, and the rules.
 - [x] `sight new feature` scaffolds a folder the agent fills in.
-- [ ] Every rule in the checker has a line in the spec, and every line in the spec has a rule. A test asserts the two lists are the same length.
-- [ ] An example bundle that is not this repository, so the spec is not secretly about this repository.
+- [x] Every rule in the checker has a line in the spec, and every line in the spec has a rule. The test asserts more than equal length: it reads the checker's own source and the table in the spec, and fails when either names a code the other does not.
+- [x] An example bundle that is not this repository, so the spec is not secretly about this repository. `examples/ledger/` is a small Python program with a bundle that passes `sight check` with no errors and no warnings, and CI runs the same checker on it.
 
 ## 0.3 — "the map is true"
 
@@ -58,3 +58,5 @@ Editing is in 1.0, because reading a story and being unable to fix the code it d
 A patch release may add an optional key or an optional file. `v0.1.1` added `[walk]` to `workspace.toml` and `feature.toml`, and taught the loader to read the `started_unix` that the app had been writing all along. Both are additive: a bundle written for 0.1.0 opens in 0.1.1 unchanged, and one written for 0.1.1 opens in 0.1.0 with a warning naming the key the older version does not read. `schema` stays at 1, because nothing that was valid became invalid.
 
 `v0.1.2` added no key and no file at all. A feature's map was always the list of parts its story is about; the app only now reads it as that, so an old bundle gains the reading without an edit.
+
+`v0.2.0` changed no key and no file either. The flow stopped being a ranking and became a nesting, the walk learned a direction, and the two were both values on a request rather than properties of a bundle. A bundle written for 0.1.0 opens in 0.2.0 and draws differently, because the layout is a reading of the same facts, not a fact itself. What did change is what an agent is promised: the spec now names every rule the checker enforces, in both directions, and there is a bundle to copy that is not this repository.

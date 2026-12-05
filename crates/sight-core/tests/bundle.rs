@@ -915,3 +915,40 @@ fn a_flow_view_can_ask_to_be_read_from_the_inside_out() {
     let asked = flow(&f, Some("top_down"));
     assert_eq!(asked.direction, "top_down");
 }
+
+#[test]
+fn a_coarse_arrow_remembers_the_edge_it_stands_for() {
+    let f = a_line("declared");
+    // One arrow crosses a domain boundary, so a coarse level draws it
+    // between two boxes where the bundle declares it between two modules.
+    f.map(
+        "a",
+        "[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"b.four\"\nkind = \"reads\"\nid = \"over\"\nwhen = \"When the reader looks\"\n",
+    );
+    f.file(".sight/nodes/a/edges/over.md");
+
+    let slice = api::slice(
+        f.repo(),
+        api::SliceQuery {
+            level: 1,
+            layout: Some("flow".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let e = slice
+        .edges
+        .iter()
+        .find(|e| e.from == "a" && e.to == "b")
+        .expect("the arrow is drawn between the two domains");
+    assert_eq!(e.count, 1);
+    assert!(
+        e.has_story,
+        "the arrow stands for one relation, so it has one"
+    );
+    // The story belongs to the declared edge. Asking for the pair of boxes
+    // finds nothing, which is what an empty pane is made of.
+    assert_eq!(e.source, "a.one");
+    assert_eq!(e.target, "b.four");
+    assert_eq!(e.kind, "reads");
+}

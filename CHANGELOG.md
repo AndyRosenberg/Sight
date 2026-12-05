@@ -2,6 +2,41 @@
 
 The version follows the format, not the app. See [docs/release.md](docs/release.md).
 
+## 0.2.0
+
+The format is the same; the promise to an agent is bigger.
+
+**Every rule is in the contract.** `docs/agent-spec.md` now names all sixty
+codes `sight check` can report, one line each, with which ones fail a build and
+which ones only fail `--strict`. A test reads the checker's own source and the
+table in the contract and fails if either names a code the other does not, so
+the document cannot drift from the code in either direction.
+
+**A bundle to copy that is not this repository.** `examples/ledger/` is a small
+Python program — a book of amounts, two verbs, one total per currency — with a
+bundle of five nodes, two domains, one feature, one edge story, and a walk. It
+passes `sight check` with no errors and no warnings, CI runs the same checker
+on it, and the contract points at it before it points at this repository's own
+bundle.
+
+**The map is true again.** The 0.1.3 work replaced the ranked flow with a
+nesting, and this release rewrites the four node stories and the two edge
+stories that still described columns, ranks, and hulls. The checker passed
+throughout, which is the reason a release needs a person to read the map.
+
+**A condition sits on its arrow, and opens its story.** A caption on an arrow
+that bows out to the side used to take its height from one point of the curve
+and its width from another, which left it floating in the margin beside
+nothing. It now reads the curve it belongs to and walks it for a spot clear of
+the boxes, and it carries a dot when there is prose behind it. Clicking one
+opens the edge the bundle declares, not the pair of boxes the coarse level drew
+in its place — the story was written for the first and the second has none.
+The relation on a nested box is a door too, for the nesting edges that have a
+story and no condition to hang it on.
+
+Nothing in the format changed. A bundle written for 0.1.0 opens in 0.2.0 and
+draws differently, because the layout is a reading of the same facts.
+
 ## 0.1.3
 
 The flow became a story with a shape.

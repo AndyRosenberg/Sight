@@ -2,7 +2,7 @@ schema = 1
 id = "core.layout-flow"
 kind = "module"
 title = "Flow layout"
-summary = "Ranks every box by how far the data has travelled, so columns read as time."
+summary = "Nests every box inside the one that needed it, so depth reads as importance."
 tags = ["layout", "flow"]
 
 [[anchors]]

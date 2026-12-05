@@ -70,3 +70,8 @@ jobs:
       # a commit that has already lied about what it did.
       - name: This repository passes its own checker
         run: cargo run -p sight-cli -- check .
+
+      # The example is what the contract points an agent at. If it stops
+      # passing, the first bundle an agent reads is a broken one.
+      - name: The example bundle passes the same checker
+        run: cargo run -p sight-cli -- check examples/ledger

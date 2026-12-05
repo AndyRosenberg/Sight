@@ -78,7 +78,8 @@ sight brief                        # Markdown for a coding agent
 - [Narrative standard](docs/narrative.md) — how to write a story that is not slop.
 - [The Sight standard](docs/standard.md) — the invariants that make the format a standard.
 - [Is this sound?](docs/soundness.md) — what is proven, what is not, and the experiments that decide.
-- [Agent contract](docs/agent-spec.md) — the short, example-led spec an agent follows.
+- [Agent contract](docs/agent-spec.md) — the short, example-led spec an agent follows, with every rule code it can hit.
+- [An example bundle](examples/ledger/) — a small Python program and the `.sight/` that describes it.
 - [Languages](docs/languages.md) — 15 languages, three layers, tiers.
 - [Keymap](docs/keymap.md) — actions, contexts, presets, shortcuts.
 - [Architecture](docs/architecture.md) — stack, modules, data flow, windows.

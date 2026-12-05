@@ -1,4 +1,5 @@
-The layout takes an origin and returns two things: the order of the rows, and
-the distance of every box. Rank by distance replaces rank by longest path, and
-nothing else about the placement changes, which is why a walk and a pipeline
-draw the same boxes in the same kind of order.
+The layout takes a start and a direction and answers with the outermost box and
+what nests inside it. The walk decides the start; the direction decides which
+end of the story is outermost. Nothing else about the placement changes, so a
+walk and a plain flow draw the same boxes in the same shape and only the frame
+around them moves.

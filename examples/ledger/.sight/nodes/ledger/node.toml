@@ -1,0 +1,6 @@
+schema = 1
+id = "ledger"
+kind = "domain"
+title = "Ledger"
+summary = "What a book holds, and the words a person uses to put something in it."
+tags = ["domain", "python"]

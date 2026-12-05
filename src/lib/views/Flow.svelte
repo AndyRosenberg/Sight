@@ -41,7 +41,8 @@
    *  the text keeps captions from being shoved around by space they do not
    *  take up, and keeps two short captions from being treated as one wide
    *  one. */
-  const pillWidth = (text: string) => Math.min(PILL_MAX, 6.0 * text.length + 26);
+  const pillWidth = (text: string, story = false) =>
+    Math.min(PILL_MAX, 6.0 * text.length + 26 + (story ? 11 : 0));
   /**
    * A condition is a caption on an arrow, so it needs an arrow. At a coarse
    * level both ends of an edge are the same box, and a caption for it would
@@ -59,6 +60,22 @@
    */
   const nestedEdge = (from: SliceNode, to: SliceNode) =>
     layout === "flow" && to.inside === from.id;
+
+  /**
+   * What to open when a reader clicks an arrow.
+   *
+   * A coarse level draws one arrow between two boxes where the bundle may
+   * declare the relation between two things inside them. The story was
+   * written for the declared edge, so that is the edge to ask for: asking
+   * for the pair of boxes finds nothing and shows an empty pane. When the
+   * arrow merges several relations there is no single edge to open, and the
+   * pair is the honest answer — nothing.
+   */
+  const declared = (e: SliceEdge): [string, string, string] => [
+    e.source || e.from,
+    e.target || e.to,
+    e.kind,
+  ];
 
   /** The number of conditions on screen, for the legend. */
   const conditions = $derived(data.edges.filter(captioned).length);
@@ -191,12 +208,21 @@
    * nodes in the same rank — loops out to the side, where it reads as an
    * aside rather than as a step.
    */
+  /**
+   * An arrow goes down the page or around the side of it. The two are drawn
+   * differently — a plain curve, or a bow through the margin — and every
+   * reader of the geometry (the path, the point on it, the caption) has to
+   * agree on which one it is, or the caption ends up on a line that is not
+   * there.
+   */
+  const bowed = (from: SliceNode, to: SliceNode) => !(to.y > from.y + from.h + 16);
+
   function edgePath(from: SliceNode, to: SliceNode) {
     const x1 = from.x + from.w / 2;
     const y1 = from.y + from.h;
     const x2 = to.x + to.w / 2;
     const y2 = to.y;
-    if (y2 > y1 + 16) {
+    if (!bowed(from, to)) {
       const d = Math.max(24, (y2 - y1) * 0.45);
       return `M${x1},${y1} C${x1},${y1 + d} ${x2},${y2 - d} ${x2},${y2}`;
     }
@@ -209,7 +235,7 @@
 
   /** A point `t` along the curve `edgePath` would draw. */
   function pointOnEdge(from: SliceNode, to: SliceNode, t: number) {
-    const vertical = to.y > from.y + from.h + 16;
+    const vertical = !bowed(from, to);
     const x1 = vertical ? from.x + from.w / 2 : from.x + from.w;
     const y1 = vertical ? from.y + from.h : from.y + from.h / 2;
     const x2 = vertical ? to.x + to.w / 2 : to.x + to.w;
@@ -249,6 +275,12 @@
       groups.set(e.from, list);
     }
     type Pill = { x: number; y: number; text: string; story: boolean; w: number };
+    // The pill is drawn inside the scaled group, so the edge of the canvas
+    // in layout units is the pane divided by the scale and shifted by the
+    // pan. Clamping against zero instead would push a caption off the right
+    // edge of any picture whose frame does not start at the origin.
+    const left = -tx / scale + 6;
+    const right = (width - tx) / scale - 6;
     const raw: { key: string; pill: Pill }[] = [];
     for (const list of groups.values()) {
       list.sort((a, b) => (byId.get(a.to)?.x ?? 0) - (byId.get(b.to)?.x ?? 0));
@@ -256,17 +288,41 @@
         const from = byId.get(e.from);
         const to = byId.get(e.to);
         if (!from || !to) return;
-        const p = pointOnEdge(from, to, 0.3);
-        const w = pillWidth(e.when ?? "");
-        // A bowed edge runs through the margin to the right of the boxes,
-        // so its caption sits in that margin, clear of both ends. Reading
-        // the curve at a third of the way would put it back on a box.
-        const bowed = !(to.y > from.y + from.h + 16);
-        const bow = Math.max(from.x + from.w, to.x + to.w) + 36;
+        const w = pillWidth(e.when ?? "", e.has_story);
+        // The caption belongs on its own line, and a line crosses boxes on
+        // its way across the page. Walking the curve for a clear spot keeps
+        // the sentence next to the arrow it explains; the greedy pass below
+        // then settles it against the other captions.
+        //
+        // An arrow down the page takes its caption at a third of the way,
+        // written across the line. An arrow that bows out to the side takes
+        // it at the widest point, written beside the line: the bow already
+        // means "around the outside", and a caption sitting on the turn
+        // would cover the boxes the bow was drawn to avoid.
+        const side = bowed(from, to);
+        const stops = side
+          ? [0.5, 0.3, 0.2, 0.62, 0.38, 0.75, 0.85]
+          : [0.3, 0.22, 0.38, 0.15, 0.45, 0.55];
+        // Written across the line, or beside it. Across is the tighter
+        // reading — the sentence is on the arrow — but it covers the middle
+        // of whatever the arrow crosses. Beside keeps clear of the boxes and
+        // costs a pane's width, so it is tried second and only when the
+        // picture has room for it.
+        const spots = stops.flatMap((t) => {
+          const q = pointOnEdge(from, to, t);
+          return [
+            { x: q.x, y: q.y },
+            { x: q.x + w / 2 + 6, y: q.y },
+          ];
+        });
+        const p =
+          spots.find((q) => !overBox(q.x, q.y, w) && q.x + w / 2 <= right) ??
+          spots.find((q) => !overBox(q.x, q.y, w)) ??
+          spots[0];
         raw.push({
           key: `${e.from}->${e.to}->${e.kind}`,
           pill: {
-            x: bowed ? bow + w / 2 + 4 : p.x,
+            x: p.x,
             y: p.y + (i - (list.length - 1) / 2) * PILL_STEP,
             text: e.when ?? "",
             story: e.has_story,
@@ -282,25 +338,12 @@
     // placed slides down until it does not.
     const placed = new Map<string, Pill>();
     const taken: Pill[] = [];
-    // The pill is drawn inside the scaled group, so the edge of the canvas
-    // in layout units is the pane divided by the scale and shifted by the
-    // pan. Clamping against zero instead would push a caption off the right
-    // edge of any picture whose frame does not start at the origin.
-    const left = -tx / scale + 6;
-    const right = (width - tx) / scale - 6;
     raw.sort((a, b) => a.pill.x - b.pill.x || a.pill.y - b.pill.y);
     // A caption on a box is worse than no caption: it covers the title it is
     // sitting on and points at something the sentence is not about. So the
     // slide also clears the boxes, in the same greedy pass, because moving
     // off a pill can land on a box and moving off a box can land on a pill.
-    const onBox = (p: Pill) =>
-      data.nodes.find(
-        (n) =>
-          p.x + p.w / 2 > n.x &&
-          p.x - p.w / 2 < n.x + n.w &&
-          p.y + 12 > n.y &&
-          p.y - 12 < n.y + n.h,
-      );
+    const onBox = (p: Pill) => overBox(p.x, p.y, p.w);
     const crowded = (a: Pill, b: Pill) =>
       Math.abs(a.y - b.y) < PILL_STEP - 2 &&
       Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 8;
@@ -312,7 +355,11 @@
       // that touches a border: a reader can still see what it is next to.
       const home = pill.y;
       let settled = false;
-      for (const step of [0, -PILL_STEP, PILL_STEP, -PILL_STEP * 2, PILL_STEP * 2]) {
+      // A caption that cannot sit where it belongs slides a little. The
+      // ladder stops at four rows: further than that it is describing a
+      // different part of the page than the arrow it came from.
+      const ladder = [0, -PILL_STEP, PILL_STEP, -PILL_STEP * 2, PILL_STEP * 2, -PILL_STEP * 3, PILL_STEP * 3];
+      for (const step of ladder) {
         pill.y = home + step;
         const hit = taken.find((o) => crowded(o, pill));
         if (!hit && !onBox(pill)) {
@@ -335,7 +382,7 @@
       const from = byId.get(e.from);
       const to = byId.get(e.to);
       if (!from || !to || !nestedEdge(from, to)) continue;
-      const w = pillWidth(e.when ?? "");
+      const w = pillWidth(e.when ?? "", e.has_story);
       const pill = {
         x: to.x + Math.max(w / 2, Math.min(PILL_MAX, to.w) / 2),
         y: to.y - 10,
@@ -408,6 +455,21 @@
     return m;
   });
   const apart = $derived(data.nodes.filter((n) => n.distance === null).length);
+  /**
+   * A caption on a box is worse than no caption: it covers the title it is
+   * sitting on and points at something the sentence is not about.
+   */
+  const overBox = (x: number, y: number, w: number) =>
+    data.nodes.find((n) => {
+      // A container is the filing system, not a box with a face: only its
+      // title band is something a caption can cover. Counting the whole
+      // rectangle would say a caption inside the picture is on top of it,
+      // which is true of every caption in a nested drawing.
+      const container = layout === "structure" ? n.children > 0 : holds.has(n.id);
+      const bottom = container ? n.y + 30 : n.y + n.h;
+      return x + w / 2 > n.x && x - w / 2 < n.x + n.w && y + 12 > n.y && y - 12 < bottom;
+    });
+
   /**
    * Parents before children, so a container's rectangle is painted under
    * what it holds. Reading order within a rank, which is what the eye does
@@ -522,10 +584,40 @@
               <!-- A nested box has no room for an arrow to the box that
                    holds it, so the relation is written on it. In the filing
                    system there is no relation, and the same corner says how
-                   much collapsed inside instead. -->
-              <text class="sub via" x={n.x + n.w - (isDoor(n) ? 30 : 14)} y={n.y + 22}>
-                {n.via || `${n.internal} inside`}
-              </text>
+                   much collapsed inside instead. When the relation has prose
+                   of its own, the word is the way in: it is the only place
+                   that edge is drawn. -->
+              {@const nest = data.edges.find(
+                (e) => e.to === n.id && e.from === n.inside && e.has_story,
+              )}
+              {#if nest}
+                <g
+                  class="via-link story"
+                  role="button"
+                  tabindex="0"
+                  aria-label="How {n.title} got here. Open the story."
+                  onpointerdown={(ev) => ev.stopPropagation()}
+                  onclick={(ev) => {
+                    ev.stopPropagation();
+                    onedge?.(...declared(nest));
+                  }}
+                  onkeydown={(ev) => {
+                    if (ev.key === "Enter" || ev.key === " ") {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      onedge?.(...declared(nest));
+                    }
+                  }}
+                >
+                  <text class="sub via" x={n.x + n.w - (isDoor(n) ? 30 : 14)} y={n.y + 22}>
+                    {n.via}
+                  </text>
+                </g>
+              {:else}
+                <text class="sub via" x={n.x + n.w - (isDoor(n) ? 30 : 14)} y={n.y + 22}>
+                  {n.via || `${n.internal} inside`}
+                </text>
+              {/if}
             {/if}
             {#if isDoor(n)}
               <!-- The chevron is the door, and it is the only thing that goes
@@ -623,7 +715,7 @@
             tabindex="-1"
             aria-label="{from.title} to {to.title}, {e.kind}{e.when ? `, when ${e.when}` : ''}{e.has_story ? ', with a story' : ''}"
             onpointerdown={(e) => e.stopPropagation()}
-            onclick={() => onedge?.(e.from, e.to, e.kind)}
+            onclick={() => onedge?.(...declared(e))}
           >
             <!-- A 1px line is not a target. The invisible stroke is the
                  hit area, so an arrow can be clicked without aiming.
@@ -688,13 +780,13 @@
             onclick={(ev) => {
               if (!when.story) return;
               ev.stopPropagation();
-              onedge?.(e.from, e.to, e.kind);
+              onedge?.(...declared(e));
             }}
             onkeydown={(ev) => {
               if (!when.story) return;
               if (ev.key === "Enter" || ev.key === " ") {
                 ev.preventDefault();
-                onedge?.(e.from, e.to, e.kind);
+                onedge?.(...declared(e));
               }
             }}
           >
@@ -817,6 +909,19 @@
   .when-pill.story .pill {
     border-color: var(--line-strong);
   }
+  /* A condition with prose behind it says so before the pointer arrives.
+     The dot is the same mark an arrow uses, so one shape means one thing:
+     there is something here to read. */
+  .when-pill.story .pill::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: middle;
+  }
   .when-pill.story:hover .pill,
   .when-pill.story:focus-visible .pill {
     border-color: var(--accent);
@@ -884,6 +989,22 @@
   .sub.via {
     text-anchor: end;
     fill: var(--muted);
+  }
+  /* A relation with prose behind it looks like a link, because it is one:
+     the nesting edge is never drawn as an arrow, so the word is the only
+     door to its story. */
+  .via-link.story .sub.via {
+    pointer-events: auto;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+  }
+  .via-link.story:hover .sub.via,
+  .via-link.story:focus-visible .sub.via {
+    fill: var(--accent);
+  }
+  .via-link:focus-visible {
+    outline: none;
   }
   .sub .via-word {
     fill: var(--ink-2, var(--muted));

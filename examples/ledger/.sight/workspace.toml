@@ -1,0 +1,17 @@
+schema = 1
+
+[code]
+roots = ["ledger"]
+ignore = ["__pycache__"]
+
+[narrative]
+max_words_node = 250
+max_words_beat = 300
+max_words_feature = 600
+
+[vocabulary]
+edge_kinds = ["calls", "reads", "writes", "returns", "sums"]
+
+[walk]
+entry = "ledger.cli"
+root = "ledger.store"

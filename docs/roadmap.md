@@ -65,6 +65,7 @@ The vertical slice is real: `sight check` passes on this repository, the app dra
   - [x] `sight install` — put the command on the path.
 - [x] Fixture workspaces and golden diagnostics (`crates/sight-core/tests/bundle.rs`).
 - [x] Write Sight's own `.sight/` for the core modules.
+- [x] An example bundle that is not this repository (`examples/ledger/`), checked in CI.
 
 **Exit:** `sight check --strict` passes on Sight. Broken fixtures fail with messages that name the file and the fix. `sight brief` is good enough to hand to a coding agent without edits.
 

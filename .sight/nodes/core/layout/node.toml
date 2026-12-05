@@ -2,7 +2,7 @@ schema = 1
 id = "core.layout"
 kind = "module"
 title = "Placement"
-summary = "Two layouts: a pipeline by data flow, a tree by domain."
+summary = "Two layouts: a nesting by importance, a tree by domain."
 tags = ["layout", "placement"]
 
 [[anchors]]

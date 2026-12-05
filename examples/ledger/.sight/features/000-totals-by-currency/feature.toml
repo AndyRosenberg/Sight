@@ -1,0 +1,7 @@
+schema = 1
+id = "000-totals-by-currency"
+kind = "feature"
+title = "Totals by currency"
+objective = "Print what a book adds up to without inventing an exchange rate between the currencies in it."
+status = "shipped"
+created = 2026-12-04

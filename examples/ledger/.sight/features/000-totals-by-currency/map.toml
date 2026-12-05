@@ -1,0 +1,25 @@
+schema = 1
+
+[[nodes]]
+id = "ledger.store"
+state = "added"
+beat = "01-one-number"
+
+[[nodes]]
+id = "report.total"
+state = "added"
+beat = "02-two-currencies"
+
+[[nodes]]
+id = "ledger.cli"
+state = "changed"
+beat = "02-two-currencies"
+
+[[edges]]
+from = "ledger.cli"
+to = "report.total"
+kind = "reads"
+state = "added"
+label = "the sum it prints"
+id = "asks-for-a-total"
+when = "When the person asks for the total"

@@ -88,6 +88,13 @@ pub struct SliceEdge {
     /// Prose exists for this arrow, so it can be opened. A merged edge says
     /// no: it stands for several relations and may explain none of them.
     pub has_story: bool,
+    /// The declared edge this arrow stands for, when it stands for exactly
+    /// one. A coarse level draws `cli -> core` where the bundle declares
+    /// `cli.serve -> core.slice`, and the story belongs to the declared edge,
+    /// not to the pair of boxes that happened to lift to the same arrow.
+    /// Empty when the arrow merges several relations.
+    pub source: String,
+    pub target: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -365,6 +372,12 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
                 cardinality: only.and_then(|r| r.cardinality()).map(|c| c.as_str()),
                 optional: only.map(|r| r.optional).unwrap_or(false),
                 has_story: only.map(|r| r.has_story).unwrap_or(false),
+                source: only
+                    .map(|r| idx.name(r.src).to_string())
+                    .unwrap_or_default(),
+                target: only
+                    .map(|r| idx.name(r.dst).to_string())
+                    .unwrap_or_default(),
                 from,
                 to,
             }

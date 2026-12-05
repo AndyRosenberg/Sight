@@ -1,0 +1,10 @@
+schema = 1
+id = "report.total"
+kind = "module"
+title = "Totals"
+summary = "One total per currency, and the biggest single entry in the book."
+tags = ["python", "arithmetic"]
+
+[[anchors]]
+path = "ledger/total.py"
+symbol = "function:totals"

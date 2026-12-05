@@ -27,3 +27,7 @@ src-tauri/binaries/
 .env.*
 *.pem
 *.key
+
+# The example bundle is a Python program, and running it leaves this behind.
+__pycache__/
+*.pyc

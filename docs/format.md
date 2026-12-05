@@ -235,7 +235,7 @@ optional = true
 - `when` must be a sentence a person would say, opening with `When`, `If`, `Unless`, `Once`, or `While`, and it must name something: at least three words. `edge.when_voice` refuses the rest. "The team matches" is not a condition, it is a fragment; "When the flow belongs to a team you are in" is.
 - `when` is a caption read on the arrow, so it fits in twelve words. The rest of the reasoning is the edge story's job.
 - `cardinality` is `one` or `many` and describes the target side of the arrow. `optional` says the arrow may be absent, and it requires `cardinality` because "maybe one" and "maybe many" are different claims.
-- A merged edge — several arrows collapsed into one line between two hulls — carries none of the attributes of the edges it replaced. There is no honest way to say which of nine conditions survived, so it says nothing and the reader drills in.
+- A merged edge — several arrows collapsed into one line between two boxes — carries none of the attributes of the edges it replaced. There is no honest way to say which of nine conditions survived, so it says nothing and the reader drills in.
 
 ## Edge stories
 

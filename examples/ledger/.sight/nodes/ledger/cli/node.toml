@@ -1,0 +1,10 @@
+schema = 1
+id = "ledger.cli"
+kind = "module"
+title = "Command line"
+summary = "Two verbs over one book: add an amount, print the totals."
+tags = ["python", "cli"]
+
+[[anchors]]
+path = "ledger/cli.py"
+symbol = "function:main"

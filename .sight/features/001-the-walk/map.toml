@@ -54,7 +54,7 @@ to = "core.slice"
 kind = "reads"
 when = "When the window draws a picture"
 id = "one-answer"
-label = "distance rides on the slice"
+label = "one level, one start, one answer"
 
 [[edges]]
 from = "core.slice"
@@ -62,7 +62,7 @@ to = "core.layout-flow"
 kind = "feeds"
 when = "When the reader asks to walk"
 id = "hops"
-label = "rank becomes hop distance"
+label = "the start becomes the outermost box"
 
 [[edges]]
 from = "core.model"
