@@ -1,6 +1,6 @@
 # 0012 — Layout is a tree, not a graph
 
-**Status** accepted, 2026-02-14. Supersedes the layout section of [0011](0011-viewport-cost.md), which said only that layout lives in Rust.
+**Status** superseded by [0020](0020-the-flow-is-a-flowchart.md). Accepted 2026-02-14, superseding the layout section of [0011](0011-viewport-cost.md), which said only that layout lives in Rust.
 
 ## Context
 

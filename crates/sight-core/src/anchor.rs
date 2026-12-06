@@ -67,6 +67,7 @@ pub fn find(text: &str, symbol: &str) -> Option<u32> {
     let keywords = declares(kind);
 
     let mut loose = None;
+    let mut in_comment = None;
     for (i, line) in text.lines().enumerate() {
         if !has_word(line, leaf) {
             continue;
@@ -74,9 +75,25 @@ pub fn find(text: &str, symbol: &str) -> Option<u32> {
         if keywords.iter().any(|k| introduces(line, k)) {
             return Some(i as u32 + 1);
         }
+        // A comment names things; it does not declare them. `on` in
+        // "The names on the release page" is the same word as `on:` two
+        // lines down, and a reader who clicks the second one lands in the
+        // middle of a sentence. Every language here starts a comment with
+        // `#` or `//`, so this costs no guessing.
+        if comment(line) {
+            in_comment.get_or_insert(i as u32 + 1);
+            continue;
+        }
         loose.get_or_insert(i as u32 + 1);
     }
-    loose
+    loose.or(in_comment)
+}
+
+/// Whether the line is a comment, by the two spellings every language in
+/// `docs/languages.md` shares.
+fn comment(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with('#') || t.starts_with("//")
 }
 
 /// Whether `word` appears in `line` bounded by something that is not part

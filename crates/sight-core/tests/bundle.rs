@@ -243,7 +243,7 @@ fn levels_coarsen_by_id_depth_and_keep_every_node() {
 }
 
 #[test]
-fn a_slice_puts_children_inside_their_parent() {
+fn a_slice_drops_the_folder_whose_children_it_draws() {
     let f = Fixture::new("slice");
     f.file("src/a.rs");
     f.node("a", "domain", None);
@@ -258,26 +258,34 @@ fn a_slice_puts_children_inside_their_parent() {
             scope: None,
             feature: None,
             limit: None,
-            layout: Some("structure".into()),
             from: None,
             direction: None,
         },
     )
     .unwrap();
 
-    let parent = slice.nodes.iter().find(|n| n.id == "a").unwrap();
-    assert_eq!(parent.children, 2);
-    assert!(parent.has_children);
+    // Nothing is drawn inside anything. A folder whose children are drawn is
+    // the filing system, not a step, so it is not drawn at all — and every
+    // relation between the steps that remain is still an arrow.
+    assert!(
+        !slice.nodes.iter().any(|n| n.id == "a"),
+        "the folder is not a box"
+    );
 
-    for child in slice.nodes.iter().filter(|n| n.id.starts_with("a.")) {
-        assert!(
-            child.x >= parent.x
-                && child.y >= parent.y
-                && child.x + child.w <= parent.x + parent.w
-                && child.y + child.h <= parent.y + parent.h,
-            "{} is outside its parent's rectangle",
-            child.id
-        );
+    let boxes: Vec<&_> = slice
+        .nodes
+        .iter()
+        .filter(|n| n.id.starts_with("a."))
+        .collect();
+    assert_eq!(boxes.len(), 2, "both children are drawn");
+    for (i, one) in boxes.iter().enumerate() {
+        for other in &boxes[i + 1..] {
+            let apart = one.x + one.w <= other.x
+                || other.x + other.w <= one.x
+                || one.y + one.h <= other.y
+                || other.y + other.h <= one.y;
+            assert!(apart, "{} and {} overlap", one.id, other.id);
+        }
     }
 }
 
@@ -295,7 +303,6 @@ fn a_leaf_carries_the_path_its_story_talks_about() {
             scope: Some("a".into()),
             feature: None,
             limit: None,
-            layout: Some("structure".into()),
             from: None,
             direction: None,
         },
@@ -460,7 +467,6 @@ fn a_bundle_with_no_nodes_still_answers_every_question() {
     let structural = api::slice(
         f.repo(),
         api::SliceQuery {
-            layout: Some("structure".into()),
             ..Default::default()
         },
     )
@@ -524,7 +530,6 @@ fn a_walk_ranks_by_hops_from_its_origin() {
             scope: None,
             feature: None,
             limit: None,
-            layout: Some("flow".into()),
             from: Some("a.two".into()),
             direction: None,
         },
@@ -537,8 +542,8 @@ fn a_walk_ranks_by_hops_from_its_origin() {
     assert_eq!(at("a.two"), Some(0));
     assert_eq!(
         at("a.one"),
-        Some(1),
-        "an arrow pointing at the origin is one hop"
+        None,
+        "a caller of the origin happens before it, so it is not on the walk"
     );
     assert_eq!(at("a.three"), Some(1));
     assert_eq!(
@@ -595,7 +600,6 @@ fn a_walk_at_a_coarser_level_starts_at_the_box_that_contains_the_origin() {
         f.repo(),
         api::SliceQuery {
             level: 1,
-            layout: Some("flow".into()),
             from: Some("a.one".into()),
             ..Default::default()
         },
@@ -774,7 +778,6 @@ fn flow(f: &Fixture, direction: Option<&str>) -> sight_core::slice::Slice {
         f.repo(),
         api::SliceQuery {
             level: 2,
-            layout: Some("flow".into()),
             direction: direction.map(str::to_string),
             ..Default::default()
         },
@@ -787,61 +790,63 @@ fn at<'a>(slice: &'a sight_core::slice::Slice, id: &str) -> &'a sight_core::slic
 }
 
 #[test]
-fn the_flow_nests_what_matters_and_draws_the_rest_apart() {
-    let f = a_line("nesting");
+fn the_flow_follows_every_arrow_and_draws_the_rest_apart() {
+    let f = a_line("flow");
     let slice = flow(&f, None);
 
     assert_eq!(slice.direction, "top_down", "the default is the surface");
     assert_eq!(slice.origin.as_deref(), Some("a.one"));
 
-    // Importance is distance from the start: the outside of the picture is
-    // the thing that begins the story.
+    // Distance is hops from the start, and the rows follow it: one box per
+    // stage, each stage below the one that needed it.
     assert_eq!(at(&slice, "a.one").distance, Some(0));
     assert_eq!(at(&slice, "a.two").distance, Some(1));
     assert_eq!(at(&slice, "a.three").distance, Some(2));
 
-    // Containment says what the flow needs. Nothing is deleted.
-    assert_eq!(at(&slice, "a.two").inside, "a.one");
-    assert_eq!(at(&slice, "a.three").inside, "a.two");
-    assert_eq!(at(&slice, "a.one").inside, "");
     assert_eq!(
         at(&slice, "b.four").distance,
         None,
         "the flow never reaches it"
     );
-    assert_eq!(at(&slice, "b.four").inside, "");
     assert_eq!(slice.nodes.len(), 4, "a box the flow misses is still drawn");
 }
 
 #[test]
-fn a_box_sits_inside_the_box_that_needed_it() {
-    let f = a_line("containment");
+fn every_relation_is_an_arrow_and_no_two_boxes_overlap() {
+    let f = a_line("arrows");
     let slice = flow(&f, None);
 
-    for node in &slice.nodes {
-        let Some(parent) = slice.nodes.iter().find(|n| n.id == node.inside) else {
-            continue;
-        };
-        assert!(
-            node.x >= parent.x
-                && node.y >= parent.y
-                && node.x + node.w <= parent.x + parent.w + 0.01
-                && node.y + node.h <= parent.y + parent.h + 0.01,
-            "{} is inside {} but not drawn inside it",
-            node.id,
-            parent.id
-        );
-        assert!(
-            node.w < parent.w && node.h < parent.h,
-            "a box that holds something is bigger than what it holds"
-        );
+    // The two declared relations, both drawn, so the chain a reader traces
+    // is the chain the bundle claims.
+    assert_eq!(slice.edges.len(), 2, "every relation is on the page");
+
+    for (i, a) in slice.nodes.iter().enumerate() {
+        for b in slice.nodes.iter().skip(i + 1) {
+            let apart =
+                a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+            assert!(
+                apart,
+                "{} and {} are drawn on top of each other",
+                a.id, b.id
+            );
+        }
     }
+
+    // Rows run down the page, in the order the flow reaches them.
+    let (one, two, three) = (
+        at(&slice, "a.one"),
+        at(&slice, "a.two"),
+        at(&slice, "a.three"),
+    );
+    assert!(
+        one.y < two.y && two.y < three.y,
+        "the story reads downwards"
+    );
 
     // And a box outside the story does not land on top of it.
     let outside = at(&slice, "b.four");
-    let story = at(&slice, "a.one");
     assert!(
-        outside.y >= story.y + story.h,
+        outside.y >= three.y + three.h,
         "the boxes the flow never reaches are drawn apart, not on top"
     );
 }
@@ -858,19 +863,11 @@ fn bottom_up_starts_at_the_other_end() {
         "the walk's root is the end that reads inward"
     );
     assert_eq!(at(&slice, "a.three").distance, Some(0));
-    assert_eq!(at(&slice, "a.two").inside, "a.three");
-    assert_eq!(at(&slice, "a.one").inside, "a.two");
-}
-
-#[test]
-fn the_relation_that_nested_a_box_is_written_on_it() {
-    let f = a_line("via");
-    let slice = flow(&f, None);
-
-    assert_eq!(at(&slice, "a.one").via, "", "the story starts here");
-    assert_eq!(at(&slice, "a.two").via, "calls");
-    assert_eq!(at(&slice, "a.three").via, "reads");
-    assert_eq!(at(&slice, "b.four").via, "");
+    assert_eq!(at(&slice, "a.two").distance, Some(1));
+    assert_eq!(at(&slice, "a.one").distance, Some(2));
+    // The same chain, read from the other end: what leads here comes after.
+    let (one, three) = (at(&slice, "a.one"), at(&slice, "a.three"));
+    assert!(three.y < one.y, "reading inward puts the work at the top");
 }
 
 #[test]
@@ -931,7 +928,6 @@ fn a_coarse_arrow_remembers_the_edge_it_stands_for() {
         f.repo(),
         api::SliceQuery {
             level: 1,
-            layout: Some("flow".into()),
             ..Default::default()
         },
     )
@@ -951,4 +947,37 @@ fn a_coarse_arrow_remembers_the_edge_it_stands_for() {
     assert_eq!(e.source, "a.one");
     assert_eq!(e.target, "b.four");
     assert_eq!(e.kind, "reads");
+}
+
+#[test]
+fn an_edge_anchor_reaches_the_pane_with_a_line() {
+    let f = a_line("edge-anchor");
+    f.file("src/one.rs").file(".sight/nodes/a/edges/over.md");
+    std::fs::write(
+        f.repo().join("src/one.rs"),
+        "// one\n\npub fn one() {\n    if ready() {\n    }\n}\n",
+    )
+    .unwrap();
+    f.map(
+        "a",
+        "[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\nid = \"over\"\nwhen = \"When the loader is ready\"\n\n[[edges.anchors]]\npath = \"src/one.rs\"\nsymbol = \"function:one\"\n",
+    );
+
+    let e = api::edge(f.repo(), "a.one", "a.two", "calls")
+        .unwrap()
+        .expect("the edge is declared");
+    assert_eq!(e.anchors.len(), 1);
+    assert_eq!(e.anchors[0].path, "src/one.rs");
+    // The condition opens at the function that decides it, not at line one:
+    // the whole point of anchoring a branch is landing on the branch.
+    assert_eq!(e.anchors[0].line, Some(3));
+}
+
+#[test]
+fn an_anchor_skips_a_comment_that_names_the_word() {
+    // The release workflow says "the names on the release page" six lines
+    // above `on:`, and a substring search lands in the sentence. A comment
+    // never declares anything, so it is never the answer.
+    let text = "# The names on the release page.\n\non:\n  push:\n";
+    assert_eq!(sight_core::anchor::find(text, "decl:on"), Some(3));
 }

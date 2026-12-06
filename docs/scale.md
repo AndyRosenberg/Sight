@@ -32,7 +32,7 @@ index.bin          mmap'd, columnar, derived
   │  query: scope + level + viewport + selector
   ▼
 slice              binary typed arrays + string table
-  │  layout: visible subtree only, cached by structure hash
+  │  boxes: visible subtree only, cached by structure hash
   ▼
 scene              positions, shapes, labels, edges
   │  render: instanced, culled, atlas labels

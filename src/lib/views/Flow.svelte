@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Slice, SliceEdge, SliceNode } from "../bridge";
 
   let {
@@ -8,11 +9,8 @@
     onselect,
     ondrill,
     onedge,
-    layout = "flow",
   }: {
     data: Slice;
-    /** `flow` nests by importance to what happens; `structure` by folder. */
-    layout?: "flow" | "structure";
     selected?: string | null;
     /** Ids a filter matched. Everything else dims but stays on screen. */
     match?: Set<string> | null;
@@ -33,33 +31,55 @@
 
   const byId = $derived(new Map(data.nodes.map((n) => [n.id, n])));
 
-  /** How far apart two conditions leaving the same box are drawn. */
-  const PILL_STEP = 20;
-  /** The widest a condition is allowed to be before it is cut short. */
+  /** The widest a condition is allowed to be before it wraps instead. A
+   *  condition is a sentence, and a sentence cut short with an ellipsis is
+   *  the one thing a reader cannot finish reading, so width is capped and
+   *  height is not. */
   const PILL_MAX = 236;
-  /** A caption is as wide as its words, near enough. Guessing the width from
-   *  the text keeps captions from being shoved around by space they do not
-   *  take up, and keeps two short captions from being treated as one wide
-   *  one. */
+  /** How tall one line of a condition is, including the border around it. */
+  const PILL_LINE = 21;
+  /** A first guess at a caption's width, used only until the caption has
+   *  been drawn once. The browser is the honest measure of how wide a
+   *  sentence is: it knows the font, where a line breaks, and which word it
+   *  cannot split. A second copy of that arithmetic here would drift. */
   const pillWidth = (text: string, story = false) =>
     Math.min(PILL_MAX, 6.0 * text.length + 26 + (story ? 11 : 0));
-  /**
-   * A condition is a caption on an arrow, so it needs an arrow. At a coarse
-   * level both ends of an edge are the same box, and a caption for it would
-   * land on top of the box it is about — where it would cover the title and
-   * point at nothing. The condition waits one level down, where the edge has
-   * two ends again.
-   */
-  const captioned = (e: SliceEdge) => Boolean(e.when) && e.from !== e.to;
+  /** How many lines the words need. Wrapping beats truncating: "When the
+   *  team has no seats left for a dem..." stops being a sentence, and a
+   *  reader who has to click to finish reading a condition will not click. */
+  const pillLines = (text: string) => Math.max(1, Math.ceil((6.0 * text.length + 26) / PILL_MAX));
+  const pillHeight = (text: string) => pillLines(text) * PILL_LINE;
 
+  /** What each caption actually measured when it was drawn, keyed by edge.
+   *  Placement reads this; the effect below fills it. */
+  let canvasEl = $state<HTMLDivElement>();
+  let measured = new Map<string, { w: number; h: number }>();
+  let sizes = $state(new Map<string, { w: number; h: number }>());
+  const sizeOf = (key: string, text: string, story: boolean) =>
+    sizes.get(key) ?? { w: pillWidth(text, story), h: pillHeight(text) };
+  /** Height of one lane in a band: a line of text and the air around it. */
+  /** How much room a caption may take, vertically, before it would be a
+   *  paragraph rather than a label. */
+  const PILL_ROOM = 96;
   /**
-   * The arrow that put a box inside another box. Drawing it would mean
-   * drawing a line from a container to something already inside it, which
-   * is the one thing the nesting already says. The relation is written on
-   * the child instead, and its condition hangs above the child's title.
+   * A condition is a caption on an arrow, so it needs two things: an arrow
+   * with two ends, and a reader who is in the story it belongs to.
+   *
+   * At a coarse level both ends of an edge are the same box, and a caption
+   * for it would land on the box it is about, cover the title, and point at
+   * nothing. It waits one level down, where the edge has two ends again.
+   *
+   * And a condition on a dimmed relation is not part of the sentence being
+   * read. Write every one of them at once and the page is a hundred words
+   * about other people's features, which is how a picture stops being one.
+   * The dashed wire stays, so the relation is still marked as not always
+   * taken; only the words wait for the story they belong to.
    */
-  const nestedEdge = (from: SliceNode, to: SliceNode) =>
-    layout === "flow" && to.inside === from.id;
+  const captioned = (e: SliceEdge) =>
+    Boolean(e.when) &&
+    e.from !== e.to &&
+    byId.get(e.from)?.in_feature !== false &&
+    byId.get(e.to)?.in_feature !== false;
 
   /**
    * What to open when a reader clicks an arrow.
@@ -114,12 +134,31 @@
    * the frame holds the story and the pale boxes stay one pan away.
    */
   function fit() {
-    let on = layout === "flow" ? data.nodes.filter((n) => n.distance !== null) : data.nodes;
+    let on = data.nodes.filter((n) => n.distance !== null);
     if (on.some((n) => !n.in_feature)) {
       const story = on.filter((n) => n.in_feature);
       if (story.length) on = story;
     }
-    const b = on.length ? frameOf(on) : data.bounds;
+    let b = on.length ? frameOf(on) : data.bounds;
+    // A wire that runs outside the boxes is still part of the picture: a
+    // frame that cut it off would leave an arrow pointing at nothing. Wires
+    // to boxes outside the frame are not part of it, though — letting them
+    // stretch the frame is how a story ends up drawn at two thirds of the
+    // size it could be.
+    const framed = new Set(on.map((n) => n.id));
+    for (const e of data.edges) {
+      if (!framed.has(e.from) || !framed.has(e.to)) continue;
+      const route = routes.get(ekey(e));
+      if (!route) continue;
+      for (const p of route.pts) {
+        b = {
+          x: Math.min(b.x, p.x),
+          y: Math.min(b.y, p.y),
+          w: Math.max(b.x + b.w, p.x) - Math.min(b.x, p.x),
+          h: Math.max(b.y + b.h, p.y) - Math.min(b.y, p.y),
+        };
+      }
+    }
     if (!b.w || !b.h) return;
     const pad = 36;
     // The legend sits in the top-left corner, and a frame that put a box
@@ -128,17 +167,17 @@
     const top = pad + legend;
     const roomW = Math.max(80, width - pad * 2);
     const roomH = Math.max(80, height - top - pad);
-    // As small as it needs to be, never smaller than legible: below the
-    // floor the labels stop being readable, and an unreadable picture of
-    // the whole thing tells a reader less than a readable part of it.
-    const k = Math.max(0.68, Math.min(roomW / b.w, roomH / b.h, 1.3));
+    // As small as it needs to be, but not so small that nothing can be read:
+    // below the floor the titles stop being words and the picture becomes
+    // decoration. A level too big for the pane is read by panning, which is
+    // why the frame then starts at the top and centred — the story starts at
+    // the top, and a reader who pans left and right stays on the chain.
+    const k = Math.max(0.62, Math.min(roomW / b.w, roomH / b.h, 1.3));
     scale = k;
-    // Fits across: centre it. Too wide: start at the left edge, which is
-    // where a picture begins and where a pan can go back to.
-    tx =
-      b.w * k <= roomW
-        ? pad + (roomW - b.w * k) / 2 - b.x * k
-        : pad - b.x * k;
+    // Centre it, whether it fits or not: a story that starts off the left
+    // edge of the pane looks like a picture that broke, and the middle of a
+    // chain is a better place to start a pan from than its corner.
+    tx = pad + (roomW - b.w * k) / 2 - b.x * k;
     // Short enough to fit: centre it. Longer: start at the top, where the
     // story starts.
     ty = b.h * k <= roomH ? top + (roomH - b.h * k) / 2 - b.y * k : top - b.y * k;
@@ -171,6 +210,47 @@
     void height;
     void legend;
     fit();
+  });
+
+  $effect(() => {
+    // The browser is the honest measure of a sentence: it knows the font,
+    // where a line breaks, and which word it cannot split. So each caption
+    // draws itself and this reads back what it drew.
+    //
+    // This must not read the placement it feeds. Reading it would make the
+    // effect depend on its own output, and a caption that moved because it
+    // was measured would be measured again because it moved. So it depends on
+    // the graph and the zoom, measures after paint, and settles in a pass or
+    // two.
+    void data.edges;
+    void scale;
+    if (!canvasEl) return;
+    let passes = 0;
+    const measure = async () => {
+      await tick();
+      if (!canvasEl) return;
+      // A caption that is not on the page has no measurement, and a map that
+      // forgot it would move it back in, which would measure it again, which
+      // would move it out. So sizes only ever grow.
+      const next = new Map(measured);
+      for (const el of canvasEl.querySelectorAll<HTMLElement>(".when-pill .pill")) {
+        const key = el.closest(".when-pill")?.getAttribute("data-key");
+        if (!key) continue;
+        const r = el.getBoundingClientRect();
+        next.set(key, { w: r.width / scale, h: r.height / scale });
+      }
+      const moved = [...next].some(([k, v]) => {
+        const old = measured.get(k);
+        return !old || Math.abs(old.w - v.w) > 0.5 || Math.abs(old.h - v.h) > 0.5;
+      });
+      if (!moved) return;
+      measured = next;
+      sizes = next;
+      // New sizes move captions, and a caption that has just appeared has
+      // never been measured. Two more passes is enough for any picture.
+      if (passes++ < 2) measure();
+    };
+    measure();
   });
 
   function onwheel(event: WheelEvent) {
@@ -215,192 +295,422 @@
    * agree on which one it is, or the caption ends up on a line that is not
    * there.
    */
-  const bowed = (from: SliceNode, to: SliceNode) => !(to.y > from.y + from.h + 16);
+  type P = { x: number; y: number };
 
-  function edgePath(from: SliceNode, to: SliceNode) {
-    const x1 = from.x + from.w / 2;
-    const y1 = from.y + from.h;
-    const x2 = to.x + to.w / 2;
-    const y2 = to.y;
-    if (!bowed(from, to)) {
-      const d = Math.max(24, (y2 - y1) * 0.45);
-      return `M${x1},${y1} C${x1},${y1 + d} ${x2},${y2 - d} ${x2},${y2}`;
+  /**
+   * Rows, top first, each with its boxes left to right.
+   *
+   * The router cares about rows for one reason: the band between two rows is
+   * the only place on the page that is empty by construction, and a wire that
+   * only travels through empty bands cannot cut in front of a card.
+   */
+  const rows = $derived.by(() => {
+    const map = new Map<number, SliceNode[]>();
+    for (const n of data.nodes) {
+      const k = Math.round(n.y);
+      const list = map.get(k) ?? [];
+      list.push(n);
+      map.set(k, list);
     }
-    // Sideways or backwards: bow out to the right of both boxes.
-    const bow = Math.max(from.x + from.w, to.x + to.w) + 36;
-    const sy = from.y + from.h / 2;
-    const ey = to.y + to.h / 2;
-    return `M${from.x + from.w},${sy} C${bow},${sy} ${bow},${ey} ${to.x + to.w},${ey}`;
-  }
+    return [...map.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([y, boxes]) => ({ y, h: boxes[0].h, boxes: boxes.sort((a, b) => a.x - b.x) }));
+  });
 
-  /** A point `t` along the curve `edgePath` would draw. */
-  function pointOnEdge(from: SliceNode, to: SliceNode, t: number) {
-    const vertical = !bowed(from, to);
-    const x1 = vertical ? from.x + from.w / 2 : from.x + from.w;
-    const y1 = vertical ? from.y + from.h : from.y + from.h / 2;
-    const x2 = vertical ? to.x + to.w / 2 : to.x + to.w;
-    const y2 = vertical ? to.y : to.y + to.h / 2;
-    const bow = Math.max(from.x + from.w, to.x + to.w) + 36;
-    const c1 = vertical ? { x: x1, y: y1 + Math.max(24, (y2 - y1) * 0.45) } : { x: bow, y: y1 };
-    const c2 = vertical ? { x: x2, y: y2 - Math.max(24, (y2 - y1) * 0.45) } : { x: bow, y: y2 };
-    const u = 1 - t;
+  const rowOf = $derived.by(() => {
+    const m = new Map<number, number>();
+    rows.forEach((r, i) => r.boxes.forEach((b) => m.set(Math.round(b.y), i)));
+    return m;
+  });
+
+  /** The empty band below a row. */
+  const bandBelow = (i: number): { top: number; bottom: number } => {
+    const top = i < rows.length ? rows[Math.max(0, i)].y + rows[Math.max(0, i)].h : 0;
+    const bottom = i + 1 < rows.length ? rows[i + 1].y : top + 68;
+    return { top, bottom };
+  };
+
+  /** The empty band a horizontal line at `y` sits in. A wire that climbs
+   *  belongs to the band above it, so the row index is the wrong way to ask. */
+  const roomAt = (y: number): { top: number; bottom: number } => {
+    const below = rows.find((r) => r.y > y);
+    const above = [...rows].reverse().find((r) => r.y + r.h <= y);
     return {
-      x: u * u * u * x1 + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * x2,
-      y: u * u * u * y1 + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * y2,
+      top: above ? above.y + above.h : 0,
+      bottom: below ? below.y : y + 68,
     };
+  };
+
+  /** How far left and right the picture reaches, which is where a wire may
+   *  pass when it has to go around everything. */
+  const span = $derived.by(() => {
+    const xs = rows.flatMap((r) => r.boxes.flatMap((b) => [b.x, b.x + b.w]));
+    return { lo: Math.min(...xs) - 44, hi: Math.max(...xs) + 44 };
+  });
+
+  /**
+   * The nearest vertical line that misses every box in the rows in between.
+   * A detest that wanders outwards from the far end finds the shortest legal
+   * one, which is the detour a reader would draw by hand.
+   */
+  function corridor(x: number, above: number, below: number): number | null {
+    const blocked = (at: number) =>
+      rows
+        .slice(above + 1, below)
+        .some((r) => r.boxes.some((b) => at > b.x - 9 && at < b.x + b.w + 9));
+    if (!blocked(x)) return x;
+    for (let step = 1; step * 14 < span.hi - span.lo; step++) {
+      for (const q of [x - step * 14, x + step * 14]) {
+        if (q >= span.lo && q <= span.hi && !blocked(q)) return q;
+      }
+    }
+    // Nothing free between the rows. The caller sends the wire round the
+    // outside instead, and the frame grows to include it.
+    return null;
   }
 
   /**
-   * Where each condition is written.
+   * An arrow goes down, across a band, and down again.
    *
-   * Two branches leaving one node land at nearly the same height, so their
-   * captions would sit on top of each other. Grouping by source and fanning
-   * the offsets keeps every condition readable, and placing them near the
-   * departure says what they are: a condition on leaving, not a name for
-   * the box at the other end.
+   * A curve that shortcuts across the picture is a line that runs over the
+   * cards it passes, and a card with a line through it is unreadable. So a
+   * forward arrow leaves the bottom of its box, travels the empty band, and
+   * drops into the top of its target. Where several arrows cross the same
+   * band they get separate lanes, or they would read as one road.
    *
-   * The step is the pill's height plus a gap, not a number that looked
-   * right: a caption drawn on a line is 10px tall, and five of them fanned
-   * by 13px still touch.
+   * An arrow that goes backwards or sideways has no band to use, so it bows
+   * out to the side, where it reads as an aside rather than as a step.
    */
-  const whenAt = $derived.by(() => {
-    const groups = new Map<string, SliceEdge[]>();
+  /** One edge's name. The router keys by it and the drawing looks up by it,
+   *  so it is spelled once. */
+  const ekey = (e: SliceEdge) => `${e.from}->${e.to}->${e.kind}`;
+
+  type Route = { pts: P[]; gate: P; run: [P, P]; band: number; lane: number; lanes: number };
+
+  /** Where lane `k` of `n` runs inside a band: always inside it, always
+   *  evenly spaced, whatever the band's height happens to be. A wire and the
+   *  sentence that explains it both use this, so the sentence is never
+   *  floating away from its own line. */
+  const laneY = (room: { top: number; bottom: number }, k: number, n: number) =>
+    room.top + ((room.bottom - room.top) * (k + 0.5)) / n;
+
+  /** Which side of a box a wire arriving at `y` should touch: the nearer one.
+   *  Deciding this from the geometry rather than from a row number means a
+   *  wire can never be sent across the very card it is pointing at. */
+  const nearSide = (y: number, b: SliceNode) => (y < b.y + b.h / 2 ? b.y : b.y + b.h);
+
+  const routes = $derived.by(() => {
+    const out = new Map<string, Route>();
+    // Side routes take turns on four tracks outside the picture, so four of
+    // them do not read as one road.
+    let side = 0;
+    const byBand = new Map<number, { key: string; a: SliceNode; b: SliceNode }[]>();
     for (const e of data.edges) {
-      if (!captioned(e)) continue;
-      const from = byId.get(e.from);
-      const to = byId.get(e.to);
-      if (from && to && nestedEdge(from, to)) continue;
-      const list = groups.get(e.from) ?? [];
-      list.push(e);
-      groups.set(e.from, list);
+      const a = byId.get(e.from);
+      const b = byId.get(e.to);
+      if (!a || !b) continue;
+      const key = ekey(e);
+      const ia = rowOf.get(Math.round(a.y)) ?? 0;
+      const ib = rowOf.get(Math.round(b.y)) ?? 0;
+      const list = byBand.get(Math.min(ia, ib)) ?? [];
+      list.push({ key, a, b });
+      byBand.set(Math.min(ia, ib), list);
     }
-    type Pill = { x: number; y: number; text: string; story: boolean; w: number };
-    // The pill is drawn inside the scaled group, so the edge of the canvas
-    // in layout units is the pane divided by the scale and shifted by the
-    // pan. Clamping against zero instead would push a caption off the right
-    // edge of any picture whose frame does not start at the origin.
-    const left = -tx / scale + 6;
-    const right = (width - tx) / scale - 6;
-    const raw: { key: string; pill: Pill }[] = [];
-    for (const list of groups.values()) {
-      list.sort((a, b) => (byId.get(a.to)?.x ?? 0) - (byId.get(b.to)?.x ?? 0));
-      list.forEach((e, i) => {
-        const from = byId.get(e.from);
-        const to = byId.get(e.to);
-        if (!from || !to) return;
-        const w = pillWidth(e.when ?? "", e.has_story);
-        // The caption belongs on its own line, and a line crosses boxes on
-        // its way across the page. Walking the curve for a clear spot keeps
-        // the sentence next to the arrow it explains; the greedy pass below
-        // then settles it against the other captions.
-        //
-        // An arrow down the page takes its caption at a third of the way,
-        // written across the line. An arrow that bows out to the side takes
-        // it at the widest point, written beside the line: the bow already
-        // means "around the outside", and a caption sitting on the turn
-        // would cover the boxes the bow was drawn to avoid.
-        const side = bowed(from, to);
-        const stops = side
-          ? [0.5, 0.3, 0.2, 0.62, 0.38, 0.75, 0.85]
-          : [0.3, 0.22, 0.38, 0.15, 0.45, 0.55];
-        // Written across the line, or beside it. Across is the tighter
-        // reading — the sentence is on the arrow — but it covers the middle
-        // of whatever the arrow crosses. Beside keeps clear of the boxes and
-        // costs a pane's width, so it is tried second and only when the
-        // picture has room for it.
-        const spots = stops.flatMap((t) => {
-          const q = pointOnEdge(from, to, t);
-          return [
-            { x: q.x, y: q.y },
-            { x: q.x + w / 2 + 6, y: q.y },
+    for (const [band, list] of byBand) {
+      list.sort((x, y) => x.a.x - y.a.x || x.b.x - y.b.x);
+      const room = bandBelow(band);
+      // A lane carries a sentence, so it is as tall as one line of text plus
+      // air. A lane spaced for a hairline would put two conditions on top of
+      // each other and make both unreadable.
+      const lanes = Math.max(1, list.length);
+      list.forEach((item, i) => {
+        const { key, a, b } = item;
+        const ia = rowOf.get(Math.round(a.y)) ?? band;
+        const ib = rowOf.get(Math.round(b.y)) ?? band;
+        const sx = a.x + a.w / 2;
+        const tx = b.x + b.w / 2;
+        const k = i % lanes;
+        const lane = laneY(room, k, lanes);
+        if (ib === ia) {
+          // Same row: one band carries it. The wire leaves the bottom, runs
+          // under the row, and comes up into the target's bottom, so the
+          // arrowhead points the way the relation reads.
+          const pts: P[] = [
+            { x: sx, y: a.y + a.h },
+            { x: sx, y: lane },
+            { x: tx, y: lane },
+            { x: tx, y: nearSide(lane, b) },
           ];
-        });
-        const p =
-          spots.find((q) => !overBox(q.x, q.y, w) && q.x + w / 2 <= right) ??
-          spots.find((q) => !overBox(q.x, q.y, w)) ??
-          spots[0];
-        raw.push({
-          key: `${e.from}->${e.to}->${e.kind}`,
-          pill: {
-            x: p.x,
-            y: p.y + (i - (list.length - 1) / 2) * PILL_STEP,
-            text: e.when ?? "",
-            story: e.has_story,
-            w,
-          },
+          out.set(key, { pts, gate: pts[0], run: [pts[1], pts[2]], band, lane: k, lanes });
+          return;
+        }
+        if (ib === ia + 1) {
+          // One row down: leave the bottom, cross the band, come in the top.
+          const pts: P[] = [
+            { x: sx, y: a.y + a.h },
+            { x: sx, y: lane },
+            { x: tx, y: lane },
+            { x: tx, y: nearSide(lane, b) },
+          ];
+          out.set(key, { pts, gate: pts[0], run: [pts[1], pts[2]], band, lane: k, lanes });
+          return;
+        }
+        // Anything else — further down, or back up the page — would cut
+        // through the rows in between, so it goes round: out through the band
+        // it leaves, along a track outside the picture, and back in through
+        // the band it arrives in. A wire that goes back up enters the box from
+        // below, so its arrowhead still points the way the relation reads.
+        // A wire going down leaves through the bottom and the band beneath
+        // its own row; a wire going up leaves through the top and the band
+        // above it. Leaving the wrong way would send it straight through the
+        // row it just left.
+        const down = ib > ia;
+        const exit = bandBelow(down ? ia : ia - 1);
+        const entry = bandBelow(down ? ib - 1 : ib);
+        const laneOut = laneY(exit, k, lanes);
+        const laneIn = laneY(entry, (k + 1) % lanes, lanes);
+        const sy = down ? a.y + a.h : a.y;
+        // Through the gap between the rows if there is one: a wire that
+        // stays inside the picture is a wire a reader can follow. Round the
+        // outside only when every column is taken.
+        const gap = corridor(tx, Math.min(ia, ib), Math.max(ia, ib));
+        const drop = gap ?? span.hi + 26 + (side++ % 4) * 14;
+        const pts: P[] = [
+          { x: sx, y: sy },
+          { x: sx, y: laneOut },
+          { x: drop, y: laneOut },
+          { x: drop, y: laneIn },
+          { x: tx, y: laneIn },
+          { x: tx, y: nearSide(laneIn, b) },
+        ];
+        // The caption sits on the run into the target, which is the band
+        // above the target's row — not the one below it.
+        out.set(key, {
+          pts,
+          gate: pts[0],
+          run: [pts[3], pts[4]],
+          band: ib - 1,
+          lane: (k + 1) % lanes,
+          lanes,
         });
       });
     }
+    return out;
+  });
 
-    // Two sources that meet at the same hub put their captions in the same
-    // place, and fanning per source cannot see that. A greedy pass in
-    // reading order settles it: anything that lands on a pill already
-    // placed slides down until it does not.
+  function edgePath(from: SliceNode, to: SliceNode, key: string) {
+    const route = routes.get(key);
+    if (!route) return "";
+    return route.pts.map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`).join(" ");
+  }
+
+  /**
+   * Where a condition is written, and on which line.
+   *
+   * A condition has no independent identity: it is a gate on one wire, at one
+   * place, for one reason. So it is packed into the band its wire runs
+   * through, on that wire's own lane, and it slides along the wire from the
+   * middle outwards until it finds room. A caption that cannot be placed is
+   * left off: the dashed wire still says a condition exists, and a caption
+   * nobody can read is not a caption.
+   */
+  const whenAt = $derived.by(() => {
+    type Pill = {
+      x: number;
+      y: number;
+      text: string;
+      story: boolean;
+      w: number;
+      h: number;
+      gate: P;
+    };
     const placed = new Map<string, Pill>();
-    const taken: Pill[] = [];
-    raw.sort((a, b) => a.pill.x - b.pill.x || a.pill.y - b.pill.y);
-    // A caption on a box is worse than no caption: it covers the title it is
-    // sitting on and points at something the sentence is not about. So the
-    // slide also clears the boxes, in the same greedy pass, because moving
-    // off a pill can land on a box and moving off a box can land on a pill.
-    const onBox = (p: Pill) => overBox(p.x, p.y, p.w);
-    const crowded = (a: Pill, b: Pill) =>
-      Math.abs(a.y - b.y) < PILL_STEP - 2 &&
-      Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 8;
-    for (const { key, pill } of raw) {
-      pill.x = Math.min(Math.max(pill.x, left + pill.w / 2), Math.max(left, right - pill.w / 2));
-      // A caption settles near where it belongs or it does not settle at
-      // all. Sliding it until nothing is in the way walks it down the page
-      // and leaves it pointing at nothing, which is worse than a caption
-      // that touches a border: a reader can still see what it is next to.
-      const home = pill.y;
-      let settled = false;
-      // A caption that cannot sit where it belongs slides a little. The
-      // ladder stops at four rows: further than that it is describing a
-      // different part of the page than the arrow it came from.
-      const ladder = [0, -PILL_STEP, PILL_STEP, -PILL_STEP * 2, PILL_STEP * 2, -PILL_STEP * 3, PILL_STEP * 3];
-      for (const step of ladder) {
-        pill.y = home + step;
-        const hit = taken.find((o) => crowded(o, pill));
-        if (!hit && !onBox(pill)) {
-          settled = true;
-          break;
-        }
-      }
-      if (!settled) pill.y = home;
-      taken.push(pill);
-      placed.set(key, pill);
-    }
 
-    // A condition on containment belongs to the box it nests, so it hangs
-    // just above that box's title, inside the band of the box that holds
-    // it. Two conditions on the same box stack upward from there, because
-    // the room above a title is the only room there is, and a stack of two
-    // still reads as two.
+    // The band between two rows is the unit of placement, because that is
+    // where a wire's run is and a caption belongs to its wire. Captions in
+    // one band take turns: the first lane that has room for it, else the
+    // next lane, else it is left off.
+    type Spot = { e: SliceEdge; run: [P, P]; gate: P; lane: number; lanes: number; pill: Pill };
+    const bands = new Map<number, Spot[]>();
     for (const e of data.edges) {
       if (!captioned(e)) continue;
-      const from = byId.get(e.from);
-      const to = byId.get(e.to);
-      if (!from || !to || !nestedEdge(from, to)) continue;
-      const w = pillWidth(e.when ?? "", e.has_story);
-      const pill = {
-        x: to.x + Math.max(w / 2, Math.min(PILL_MAX, to.w) / 2),
-        y: to.y - 10,
-        text: e.when ?? "",
-        story: e.has_story,
-        w,
-      };
-      const floor = (byId.get(to.inside)?.y ?? to.y) + 6;
-      for (let guard = 0; guard < 8; guard++) {
-        const hit = taken.find((o) => crowded(o, pill));
-        if (!hit || pill.y - PILL_STEP < floor) break;
-        pill.y = hit.y - PILL_STEP;
+      const key = ekey(e);
+      const route = routes.get(key);
+      if (!route) continue;
+      const text = e.when ?? "";
+      const { w, h } = sizeOf(key, text, e.has_story);
+      const list = bands.get(route.band) ?? [];
+      list.push({
+        e,
+        run: route.run,
+        gate: route.gate,
+        lane: route.lane,
+        lanes: route.lanes,
+        pill: { x: 0, y: 0, text, story: e.has_story, w, h, gate: route.gate },
+      });
+      bands.set(route.band, list);
+    }
+
+    for (const [band, list] of bands) {
+      const room = bandBelow(band);
+      // Widest first: when two sentences want the same lane, the one that
+      // needs more room is the one that cannot be squeezed elsewhere.
+      list.sort((a, b) => b.pill.w - a.pill.w);
+      const taken: Pill[] = [];
+      for (const { e, pill, run, lane, lanes } of list) {
+        const key = ekey(e);
+        pill.y = laneY(room, lane, lanes);
+        // Along its own wire, from the middle outwards: the sentence stays on
+        // the line it explains, and slides towards the bead only as far as it
+        // has to.
+        const lo = Math.min(run[0].x, run[1].x);
+        const hi = Math.max(run[0].x, run[1].x);
+        const mid = (lo + hi) / 2;
+        // A sentence whose paper hangs off the edge of the picture is a
+        // sentence cut in half by the pane. Keep the whole pill inside the
+        // drawing, and if the wire has no room for it there, leave it off.
+        const lowX = span.lo + pill.w / 2;
+        const highX = span.hi - pill.w / 2;
+        if (lowX > highX) continue;
+        const steps = [0, -12, 12, -24, 24, -36, 36, -48, 48];
+        let spot: number | null = null;
+        for (const d of steps) {
+          // The sentence is wider than most runs, so it is its centre that
+          // has to stay on the wire, not its ends.
+          const x = Math.min(Math.max(mid + d, Math.max(lo, lowX)), Math.min(hi, highX));
+          const clashes = taken.some(
+            (o) =>
+              Math.abs(o.y - pill.y) < (o.h + pill.h) / 2 + 2 &&
+              Math.abs(o.x - x) < (o.w + pill.w) / 2 + 8,
+          );
+          if (clashes) continue;
+          if (data.nodes.some((n) => overBox(x, pill.y, pill.w, pill.h))) continue;
+          // Only the middle of the sentence is held off other wires: a line
+          // crossing behind the paper edge of a label reads as a label on a
+          // diagram, but a sentence sitting *along* a line it does not
+          // explain reads as a fact about that line.
+          if (wireAt(x, pill.y, Math.min(pill.w, 64), 10, key)) continue;
+          spot = x;
+          break;
+        }
+        if (spot === null) continue;
+        pill.x = spot;
+        taken.push(pill);
       }
-      taken.push(pill);
-      placed.set(`${e.from}->${e.to}->${e.kind}`, pill);
+      for (const { e, pill } of list) if (taken.includes(pill)) placed.set(ekey(e), pill);
     }
     return placed;
   });
+
+  /**
+   * What each arrow does, written on the arrow.
+   *
+   * A wire with no word is a wire a reader has to guess at: "Web —?→ API"
+   * could be a call, a cache, a copy. The verb is already a fact in the
+   * file, so the picture says it, at the point where the wire runs through
+   * the empty band. Where a condition is also written there, the verb moves
+   * towards the departure so the two do not sit on top of each other.
+   */
+  const kindAt = $derived.by(() => {
+    const out = new Map<string, { x: number; y: number; text: string }>();
+    const taken: { x: number; y: number; w: number; text: string }[] = [];
+    for (const e of data.edges) {
+      const key = ekey(e);
+      const route = routes.get(key);
+      if (!route || !e.kind) continue;
+      const [a, b] = route.run;
+      const w = e.kind.length * 5.6 + 8;
+      const pill = whenAt.get(key);
+      // Two wires leaving the same box share an x, so a verb at the middle of
+      // each would stack into a column of the same word twice. The lanes of a
+      // band take turns along the run instead, so each word sits at its own
+      // place on its own line.
+      const spread = route.lanes > 1 ? route.lane / (route.lanes - 1) - 0.5 : 0;
+      // Strictly across, or it is a wire going up and down: a run with no
+      // length at all is a wire that goes straight down, and a word on it
+      // belongs beside the line, not on top of it.
+      const level = Math.abs(b.x - a.x) > Math.abs(b.y - a.y);
+      let spot: { x: number; y: number } | null = null;
+      const tries: { x: number; y: number }[] = [];
+      if (level) {
+        // Along the run: after the sentence when there is one, else spread
+        // across the lanes so two parallel wires do not print one word twice.
+        const lo = Math.min(a.x, b.x) + w / 2 + 6;
+        const hi = Math.max(a.x, b.x) - w / 2 - 6;
+        const want = pill ? pill.x + pill.w / 2 + w / 2 + 10 : (a.x + b.x) / 2 + spread * (b.x - a.x) * 0.5;
+        for (const d of [0, 14, -14, 28, -28, 42, -42, 56, -56]) {
+          tries.push({ x: hi < lo ? want + d : Math.min(Math.max(want + d, lo), hi), y: a.y });
+        }
+        // A sentence wider than the run leaves no room after it. Then the verb
+        // goes on the other side of the sentence, which is still this wire.
+        if (pill) tries.push({ x: pill.x - pill.w / 2 - w / 2 - 10, y: a.y });
+      } else {
+        // Beside the line: a word sitting on a vertical wire reads as a break
+        // in the wire. It walks down the line until it is clear of the
+        // sentence, the boxes, and the other verbs.
+        // Two wires down one column are two lines in the same place, so the
+        // words take a side each and the reader follows the word to the line
+        // it touches. A word on the same side as its neighbour is a word the
+        // reader has to hover to tell apart.
+        const mid = laneY(roomAt(a.y), route.lane, route.lanes);
+        for (const side of [1, -1]) {
+          for (const d of [0, 16, -16, 32, -32, 48, -48, 64, -64]) {
+            tries.push({ x: a.x + side * (8 + w / 2), y: mid + d });
+          }
+        }
+      }
+      for (const t of tries) {
+        // The same word twice within a glance reads as one word repeated, and
+        // a reader cannot tell which line it belongs to without hovering. The
+        // second one takes the other side of its line instead.
+        const twice = taken.some(
+          (o) => o.text === e.kind && Math.abs(o.y - t.y) < 64 && Math.abs(o.x - t.x) < 120,
+        );
+        const clash =
+          twice ||
+          taken.some((o) => Math.abs(o.y - t.y) < 12 && Math.abs(o.x - t.x) < (o.w + w) / 2 + 8) ||
+          [...whenAt.values()].some(
+            (p) => Math.abs(p.y - t.y) < (p.h + 12) / 2 && Math.abs(p.x - t.x) < (p.w + w) / 2 + 6,
+          );
+        if (clash) continue;
+        // A verb is two words at most and it carries its own paper, so a
+        // line crossing behind it reads as a label on a diagram. A sentence
+        // is different: it is long enough to be read along the wrong line.
+        if (data.nodes.some((n) => overBox(t.x, t.y, w, 14))) continue;
+        spot = t;
+        break;
+      }
+      if (spot === null) continue;
+      taken.push({ x: spot.x, y: spot.y, w, text: e.kind });
+      out.set(key, { x: spot.x, y: spot.y, text: e.kind });
+    }
+    return out;
+  });
+
+  /**
+   * Does any wire but `except` pass through this rectangle?
+   *
+   * A caption is written on its own wire. Put it on somebody else's and the
+   * reader follows the sentence down the wrong line — worse than no caption,
+   * because it is confidently wrong. Sampling every 8 units along every
+   * segment is cheap and does not care how a route is shaped.
+   */
+  function wireAt(x: number, y: number, w: number, h: number, except: string): boolean {
+    for (const [key, r] of routes) {
+      if (key === except) continue;
+      for (let i = 1; i < r.pts.length; i++) {
+        const a = r.pts[i - 1];
+        const b = r.pts[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 8));
+        for (let k = 0; k <= steps; k++) {
+          const px = a.x + ((b.x - a.x) * k) / steps;
+          const py = a.y + ((b.y - a.y) * k) / steps;
+          if (Math.abs(px - x) <= w / 2 && Math.abs(py - y) <= h / 2) return true;
+        }
+      }
+    }
+    return false;
+  }
 
   /** `1`, `many`, and whether the far end may be absent. */
   const cardinalityMark = (e: SliceEdge) =>
@@ -432,43 +742,21 @@
   const domainHue = (id: string) => DOMAIN_HUES[domains.indexOf(domainOf(id)) % DOMAIN_HUES.length];
 
   /**
-   * True when the picture is a flow: boxes nest by importance, and the
-   * outermost box is the story. `structure` nests by folder instead, and
-   * the two nestings are different claims, so nothing here may assume one.
-   */
-  const nested = $derived(layout === "flow" && data.nodes.some((n) => n.distance !== null));
-  /**
    * A box the flow never reaches. It stays on screen — a map that hides
    * things teaches a reader to distrust it — but it is not part of what
    * happens, and the picture says so before a reader traces an arrow to it.
    */
-  const off = (id: string) => layout === "flow" && byId.get(id)?.distance === null;
-  /** The boxes that hold other boxes, and what they hold. */
-  const holds = $derived.by(() => {
-    const m = new Map<string, string[]>();
-    for (const n of data.nodes) {
-      if (!n.inside) continue;
-      const list = m.get(n.inside) ?? [];
-      list.push(n.id);
-      m.set(n.inside, list);
-    }
-    return m;
-  });
+  const off = (id: string) => byId.get(id)?.distance === null;
   const apart = $derived(data.nodes.filter((n) => n.distance === null).length);
   /**
    * A caption on a box is worse than no caption: it covers the title it is
    * sitting on and points at something the sentence is not about.
    */
-  const overBox = (x: number, y: number, w: number) =>
-    data.nodes.find((n) => {
-      // A container is the filing system, not a box with a face: only its
-      // title band is something a caption can cover. Counting the whole
-      // rectangle would say a caption inside the picture is on top of it,
-      // which is true of every caption in a nested drawing.
-      const container = layout === "structure" ? n.children > 0 : holds.has(n.id);
-      const bottom = container ? n.y + 30 : n.y + n.h;
-      return x + w / 2 > n.x && x - w / 2 < n.x + n.w && y + 12 > n.y && y - 12 < bottom;
-    });
+  const overBox = (x: number, y: number, w: number, h = 18) =>
+    data.nodes.find(
+      (n) =>
+        x + w / 2 > n.x && x - w / 2 < n.x + n.w && y + h / 2 > n.y && y - h / 2 < n.y + n.h,
+    );
 
   /**
    * Parents before children, so a container's rectangle is painted under
@@ -507,6 +795,7 @@
 
 <div
   class="canvas"
+  bind:this={canvasEl}
   bind:clientWidth={width}
   bind:clientHeight={height}
   onwheel={onwheel}
@@ -519,24 +808,28 @@
 >
   <!-- One line, and only when there is something to explain. A dashed
        arrow has always meant "not always taken"; nothing said so. -->
-  {#if nested}
+  {#if lensed}
+    <p class="legend" bind:clientHeight={legend}>
+      Pale boxes belong to another story. Click one to read it, or pick a different story in the
+      header.
+    </p>
+  {:else if conditions > 0}
+    <p class="legend" bind:clientHeight={legend}>
+      Follow the arrows down, and read the pill on a line before you follow it: that is the
+      condition for going that way.
+    </p>
+  {:else}
     <p class="legend" bind:clientHeight={legend}>
       {#if data.direction === "bottom_up"}
-        From the inside out: <strong>{originTitle || "the work"}</strong> is the work itself, and each box holds what it moves.
+        Read the arrows backwards: <strong>{originTitle || "the work"}</strong> is the work itself,
+        and each row above is what leads to it.
       {:else}
-        From the outside in: <strong>{originTitle || "the surface"}</strong> is where the story starts, and each box holds what it needs.
+        Follow the arrows down: <strong>{originTitle || "the surface"}</strong> is where the story
+        starts, and each row is the next thing that happens.
       {/if}
       {#if apart > 0}
         The boxes apart are not in this flow.
       {/if}
-    </p>
-  {:else if lensed}
-    <p class="legend" bind:clientHeight={legend}>
-      Pale boxes belong to another story. Click one to read it, or pick a different story in the header.
-    </p>
-  {:else if conditions > 0}
-    <p class="legend" bind:clientHeight={legend}>
-      A dashed arrow carries a condition. Click the pill to read why.
     </p>
   {/if}
   <svg {width} {height} style:cursor={dragging ? "grabbing" : "grab"}>
@@ -550,162 +843,15 @@
     </defs>
 
     <g transform="translate({tx},{ty}) scale({scale})">
-      <!-- Boxes, outside in. A box that holds other boxes is painted
-           first, because a container painted after its children washes them
-           out, which looks exactly like a filter and is not one. -->
-      {#each order as n (n.id)}
-        {@const isGroup = layout === "structure" ? n.children > 0 : holds.has(n.id)}
-        {#if isGroup}
-          <g
-            class="node group"
-            class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
-            class:off={off(n.id)}
-            class:outside={outside(n.id)}
-            class:selected={selected === n.id}
-            role="button"
-            tabindex="0"
-            aria-label="{n.title}, holds {layout === 'structure' ? n.children : (holds.get(n.id)?.length ?? 0)}"
-            onpointerdown={(e) => e.stopPropagation()}
-            onpointerenter={() => (hovered = n.id)}
-            onpointerleave={() => (hovered = null)}
-            onclick={() => activate(n)}
-            ondblclick={() => isDoor(n) && ondrill(n.id)}
-            onkeydown={(e) => {
-              if (e.key === "Enter") ondrill(n.id);
-              else if (e.key === " ") activate(n);
-            }}
-          >
-            <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={10} class="nest" />
-            {#if n.state !== "unchanged"}
-              <rect x={n.x} y={n.y} width={3} height={n.h} rx={1.5} fill={stateColor(n.state)} />
-            {/if}
-            <text class="label" x={n.x + 14} y={n.y + 22}>{n.title}</text>
-            {#if n.via || n.internal > 0}
-              <!-- A nested box has no room for an arrow to the box that
-                   holds it, so the relation is written on it. In the filing
-                   system there is no relation, and the same corner says how
-                   much collapsed inside instead. When the relation has prose
-                   of its own, the word is the way in: it is the only place
-                   that edge is drawn. -->
-              {@const nest = data.edges.find(
-                (e) => e.to === n.id && e.from === n.inside && e.has_story,
-              )}
-              {#if nest}
-                <g
-                  class="via-link story"
-                  role="button"
-                  tabindex="0"
-                  aria-label="How {n.title} got here. Open the story."
-                  onpointerdown={(ev) => ev.stopPropagation()}
-                  onclick={(ev) => {
-                    ev.stopPropagation();
-                    onedge?.(...declared(nest));
-                  }}
-                  onkeydown={(ev) => {
-                    if (ev.key === "Enter" || ev.key === " ") {
-                      ev.preventDefault();
-                      ev.stopPropagation();
-                      onedge?.(...declared(nest));
-                    }
-                  }}
-                >
-                  <text class="sub via" x={n.x + n.w - (isDoor(n) ? 30 : 14)} y={n.y + 22}>
-                    {n.via}
-                  </text>
-                </g>
-              {:else}
-                <text class="sub via" x={n.x + n.w - (isDoor(n) ? 30 : 14)} y={n.y + 22}>
-                  {n.via || `${n.internal} inside`}
-                </text>
-              {/if}
-            {/if}
-            {#if isDoor(n)}
-              <!-- The chevron is the door, and it is the only thing that goes
-                   in. Reading a box and opening it are different acts. -->
-              <g
-                class="door"
-                role="button"
-                tabindex="-1"
-                aria-label="Open {n.title}"
-                onclick={(e) => {
-                  e.stopPropagation();
-                  ondrill(n.id);
-                }}
-              >
-                <rect x={n.x + n.w - 22} y={n.y + 6} width={17} height={17} rx={4} />
-                <text class="chev" x={n.x + n.w - 14} y={n.y + 19}>&rsaquo;</text>
-              </g>
-            {/if}
-          </g>
-        {:else}
-          {@const expandable = isDoor(n)}
-          {@const lonely = layout === "flow" && !linked.has(n.id)}
-          <g
-            class="node"
-            class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
-            class:off={off(n.id)}
-            class:outside={outside(n.id)}
-            class:selected={selected === n.id}
-            class:lonely
-            style:--dom={layout === "flow" && n.depth > 1
-              ? `hsl(${domainHue(n.id)} 34% 44%)`
-              : "var(--line)"}
-            role="button"
-            tabindex="0"
-            onpointerdown={(e) => e.stopPropagation()}
-            onpointerenter={() => (hovered = n.id)}
-            onpointerleave={() => (hovered = null)}
-            onclick={() => activate(n)}
-            ondblclick={() => expandable && ondrill(n.id)}
-            onkeydown={(e) => {
-              if (e.key === "Enter" && expandable) ondrill(n.id);
-              else if (e.key === " " || e.key === "Enter") activate(n);
-            }}
-          >
-            <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={6} class="box" data-band={n.band} />
-            {#if n.state !== "unchanged"}
-              <rect x={n.x} y={n.y} width={3} height={n.h} rx={1.5} fill={stateColor(n.state)} />
-            {/if}
-            <text class="label" x={n.x + 12} y={n.y + 19}>{n.title}</text>
-            <text class="sub" x={n.x + 12} y={n.y + 35}>
-              {#if n.via}
-                <tspan class="via-word">{n.via}</tspan>
-                <tspan> · </tspan>
-              {/if}
-              {#if layout === "flow" && n.depth > 1}
-                <tspan class="dom">{domainOf(n.id)}</tspan>
-                <tspan> · {n.kind}</tspan>
-              {:else}
-                {n.kind}
-              {/if}
-              {n.internal > 0 ? ` · ${n.internal} inside` : ""}
-            </text>
-            {#if expandable}
-              <g
-                class="door"
-                role="button"
-                tabindex="-1"
-                aria-label="Open {n.title}"
-                onclick={(e) => {
-                  e.stopPropagation();
-                  ondrill(n.id);
-                }}
-              >
-                <rect x={n.x + n.w - 20} y={n.y + 7} width={17} height={17} rx={4} />
-                <text class="chev" x={n.x + n.w - 12} y={n.y + 20}>&rsaquo;</text>
-              </g>
-            {/if}
-          </g>
-        {/if}
-      {/each}
-
-      <!-- Arrows after the boxes, so a link between two branches is not
-           swallowed by the box it passes over. The arrow that nested a box
-           is not drawn: containment already says it. -->
-      {#each data.edges as e (e.from + "->" + e.to + e.kind)}
+      <!-- Wires first, under the boxes. An arrow that runs over a card is a
+           line through a word, and the card is the thing being read: so the
+           drawing puts every wire behind every box, and the router keeps the
+           wires in the empty bands between rows anyway. Every relation gets
+           one, because an arrow is the only thing a reader can follow. -->
+      {#each data.edges as e (ekey(e))}
         {@const from = byId.get(e.from)}
         {@const to = byId.get(e.to)}
-        {#if from && to && !nestedEdge(from, to)}
+        {#if from && to}
           {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
             (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
           {@const card = cardinalityMark(e)}
@@ -722,7 +868,7 @@
                  The pointerdown is stopped for the same reason a box stops
                  it: the canvas captures the pointer to pan, and a captured
                  pointer delivers the click to the canvas instead of here. -->
-            <path class="edge-hit" d={edgePath(from, to)} />
+            <path class="edge-hit" d={edgePath(from, to, ekey(e))} />
             <path
               class="edge"
               class:dim={hot !== null && !isHot}
@@ -730,15 +876,22 @@
               class:outside={outside(e.from) || outside(e.to)}
               class:hot={isHot}
               class:conditional={Boolean(e.when)}
-              d={edgePath(from, to)}
+              d={edgePath(from, to, ekey(e))}
               marker-end={isHot ? "url(#arrow-hot)" : "url(#arrow)"}
             />
-            <!-- An arrow with prose gets a dot, so the reader knows there is
-                 something to open before clicking. Placed past the halfway
-                 point because a condition sits near the departure. -->
-            {#if e.has_story}
-              {@const dot = pointOnEdge(from, to, 0.72)}
-              <circle class="story-dot" class:dim={hot !== null && !isHot} cx={dot.x} cy={dot.y} r="2.6" />
+            <!-- The word on the wire is the mark that says there is prose
+                 behind it: darker ink when the arrow has a story. A dot would
+                 be a second mark meaning the same thing, and a page of dots
+                 is a page of confetti. -->
+            {#if kindAt.get(ekey(e))}
+              {@const k = kindAt.get(ekey(e))!}
+              <text
+                class="kind"
+                class:hot={isHot}
+                class:story={e.has_story}
+                x={k.x}
+                y={k.y + 4}>{k.text}</text
+              >
             {/if}
           </g>
           {#if card}
@@ -759,16 +912,73 @@
         {/if}
       {/each}
 
+      <!-- Boxes last of the two, so they are never cut by a wire. -->
+      {#each order as n (n.id)}
+        {@const expandable = isDoor(n)}
+          {@const lonely = !linked.has(n.id)}
+          <g
+            class="node"
+            class:dim={(hot !== null && !hot.has(n.id)) || (match !== null && !match.has(n.id))}
+            class:off={off(n.id)}
+            class:outside={outside(n.id)}
+            class:selected={selected === n.id}
+            class:lonely
+            style:--dom={n.depth > 1 ? `hsl(${domainHue(n.id)} 34% 44%)` : "var(--line)"}
+            role="button"
+            tabindex="0"
+            onpointerdown={(e) => e.stopPropagation()}
+            onpointerenter={() => (hovered = n.id)}
+            onpointerleave={() => (hovered = null)}
+            onclick={() => activate(n)}
+            ondblclick={() => expandable && ondrill(n.id)}
+            onkeydown={(e) => {
+              if (e.key === "Enter" && expandable) ondrill(n.id);
+              else if (e.key === " " || e.key === "Enter") activate(n);
+            }}
+          >
+            <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={6} class="box" data-band={n.band} />
+            {#if n.state !== "unchanged"}
+              <rect x={n.x} y={n.y} width={3} height={n.h} rx={1.5} fill={stateColor(n.state)} />
+            {/if}
+            <text class="label" x={n.x + 12} y={n.y + 19}>{n.title}</text>
+            <!-- What the part does, in its author's words. A box that says
+                 only its own name makes the reader open it to find out what
+                 it is for, which is the cost this view exists to remove. -->
+            {#if n.summary && scale > 0.72}
+              <foreignObject x={n.x + 11} y={n.y + 24} width={n.w - 22} height={30} class="gist">
+                <div class="gist-text">{n.summary}</div>
+              </foreignObject>
+            {/if}
+            {#if expandable}
+              <g
+                class="door"
+                role="button"
+                tabindex="-1"
+                aria-label="Open {n.title}"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  ondrill(n.id);
+                }}
+              >
+                <rect x={n.x + n.w - 20} y={n.y + 7} width={17} height={17} rx={4} />
+                <text class="chev" x={n.x + n.w - 12} y={n.y + 20}>&rsaquo;</text>
+              </g>
+            {/if}
+          </g>
+      {/each}
+
       <!-- Conditions last, in their own pass: they are captions on top of
            the drawing, and a box painted over one is a caption you cannot
            read. -->
-      {#each data.edges as e (e.from + "->" + e.to + e.kind)}
+      {#each data.edges as e (ekey(e))}
         {@const when = whenAt.get(`${e.from}->${e.to}->${e.kind}`)}
         {#if when}
           {@const isHot = hot !== null && hot.has(e.from) && hot.has(e.to) &&
             (e.from === hovered || e.to === hovered || e.from === selected || e.to === selected)}
           <g
             class="when-pill"
+            data-key={ekey(e)}
+            data-lane={routes.get(ekey(e))?.band + ":" + routes.get(ekey(e))?.lane + "/" + routes.get(ekey(e))?.lanes}
             class:dim={hot !== null && !isHot}
             class:story={when.story}
             class:outside={outside(e.from) || outside(e.to)}
@@ -790,17 +1000,31 @@
               }
             }}
           >
+            <!-- The gate: a bead where the wire leaves the box it came
+                 from. The sentence sits further along that same wire, so the
+                 wire itself is the thread — a line drawn from the sentence to
+                 the bead would only be a second, crooked copy of it. Drawn
+                 before the pill so the pill's paper never cuts the bead in
+                 half. -->
+            {#if when.gate}
+              <circle
+                class="gate"
+                cx={when.gate.x - when.x}
+                cy={when.gate.y - when.y}
+                r="3.2"
+              />
+            {/if}
             <!-- HTML inside the SVG, because the browser already knows how
                  to cut a line at a word with an ellipsis and a hand-written
                  character budget would be a second, worse answer. -->
-            <foreignObject
-              x={-Math.min(PILL_MAX, pillWidth(when.text)) / 2}
-              y={-9}
-              width={Math.min(PILL_MAX, pillWidth(when.text))}
-              height={18}
-            >
-              <div xmlns="http://www.w3.org/1999/xhtml" class="pill" title={when.text}>
-                {when.text}
+            <foreignObject x={-PILL_MAX / 2} y={-PILL_ROOM / 2} width={PILL_MAX} height={PILL_ROOM}>
+              <!-- The sentence is on the pill, so a tooltip that repeats it
+                   is a second copy of the same words arriving late. It is
+                   worth one only when the pill had to clip them. -->
+              <div xmlns="http://www.w3.org/1999/xhtml" class="pill-wrap">
+                <div class="pill" title={when.w >= PILL_MAX - 0.5 ? when.text : undefined}>
+                  {when.text}
+                </div>
               </div>
             </foreignObject>
           </g>
@@ -864,8 +1088,21 @@
 
   /* A path that is not always taken is drawn broken. The caption says
      when; the break says there is a when. */
+  /* An arrow with a condition is not the same claim as a plain one, and the
+     pill that explains it needs a partner: a caption beside a bundle of
+     identical grey lines is a caption about nothing. The dash says "this one
+     branches"; the darker ink says "this one is the subject". Both are the
+     pill's, and the pill wears the same darker border, so one glance pairs
+     them without a legend. */
   .edge.conditional {
-    stroke-dasharray: 5 3;
+    stroke-dasharray: 4 3;
+    stroke: color-mix(in srgb, var(--ink-soft) 55%, var(--edge));
+    stroke-width: 1.5;
+    opacity: 0.9;
+  }
+  .edge.conditional.hot {
+    stroke: var(--edge-hot);
+    opacity: 1;
   }
 
   .legend {
@@ -883,7 +1120,15 @@
     z-index: 1;
   }
 
-  /* The pill is HTML, so its box is CSS. The SVG only positions it. */
+  /* The pill is HTML, so its box is CSS: the browser wraps the sentence and
+     says how big it came out, and the layout reads that back. */
+  .pill-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
   .when-pill {
     cursor: default;
   }
@@ -893,19 +1138,35 @@
   .when-pill .pill {
     box-sizing: border-box;
     display: block;
-    width: max-content;
+    width: fit-content;
     max-width: 236px;
-    margin: 0 auto;
-    padding: 1px 7px 2px;
-    font: 500 10px/1.4 var(--sans);
+    padding: 2px 8px;
+    font: 500 11px/15px var(--sans);
+    text-align: center;
     color: var(--ink-2, var(--fg));
     background: var(--paper);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    border: 1px solid color-mix(in srgb, var(--ink-soft) 32%, var(--line));
+    /* One line wants a lozenge; two lines want a card with corners a
+       reader can see the end of. */
+    border-radius: 9px;
+    /* Wrapping, never truncating: the words are the point. */
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
+  /* A bead on the wire, in the wire's own ink, ringed with paper so the
+     dash does not run through it. This is the point on the arrow where the
+     condition applies; the sentence is what it says. */
+  .when-pill .gate {
+    fill: color-mix(in srgb, var(--ink-soft) 55%, var(--edge));
+    stroke: var(--paper);
+    stroke-width: 2;
+  }
+  /* Two conventions, one shape, two places. A condition on containment is
+     written on the box's own edge and wears the box's colours, because it is
+     part of the frame: this box is here because of that. A condition on a
+     wire is written on the wire and wears the wire's ink, because it is part
+     of the line: this arrow happens when. A reader never has to ask which
+     kind of sentence they are looking at. */
   .when-pill.story .pill {
     border-color: var(--line-strong);
   }
@@ -931,6 +1192,36 @@
     outline: none;
   }
 
+  /* The verb on a wire. Small, quiet, and haloed with paper so a crossing
+     line does not run through the word that explains the line. */
+  /* The verb is not part of the picture until the reader asks about a line.
+     Twelve verbs on twelve wires is a page of words competing with the boxes,
+     and a reader who wants the shape does not need them. Hovering the wire —
+     or either box it joins — puts its verb on the line, in place, where it
+     was measured to sit. Nothing moves, because the room was kept for it. */
+  .kind {
+    font: 500 9.5px var(--sans);
+    letter-spacing: 0.04em;
+    fill: var(--ink-soft);
+    text-anchor: middle;
+    stroke: var(--paper);
+    stroke-width: 3px;
+    paint-order: stroke;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 110ms;
+  }
+  .edge-group:hover .kind,
+  .kind.hot {
+    opacity: 1;
+    fill: var(--ink);
+  }
+  /* Darker ink means there is prose behind the word: the reader can open the
+     arrow. The wire itself is the click target, so the word stays inert. */
+  .kind.story {
+    fill: var(--ink);
+  }
+
   .card {
     font: 600 10px var(--mono);
     fill: var(--muted);
@@ -952,10 +1243,12 @@
     opacity: 0.42;
   }
   /* Off the walk. Lighter than a dimmed neighbour, because it is not a
-     neighbour at all: the arrows around it are dimmed with it. */
+     neighbour at all: the arrows around it are dimmed with it. Still legible,
+     because "not on this path" is a fact about the path, not a reason to hide
+     a third of the system from someone reading the whole of it. */
   .node.off,
   .edge.off {
-    opacity: 0.24;
+    opacity: 0.45;
   }
   /* Not in the story being read. Same weight as a dimmed neighbour: both
      mean "not what you are reading now", and a third shade of pale would
@@ -974,50 +1267,15 @@
   /* A box that holds other boxes. It is drawn under them, so its fill has
      to stay out of the way: a container that reads as heavy as a leaf
      makes the picture look like a grid of frames. */
-  .nest {
-    fill: color-mix(in srgb, var(--dom, var(--line)) 4%, var(--paper-sunken));
-    stroke: var(--line-strong);
-    stroke-width: 1;
-  }
-  .node.group:hover .nest {
-    stroke: var(--accent);
-  }
-  .node.group.selected .nest {
-    stroke: var(--accent);
-    stroke-width: 2;
-  }
-  .sub.via {
-    text-anchor: end;
-    fill: var(--muted);
-  }
-  /* A relation with prose behind it looks like a link, because it is one:
-     the nesting edge is never drawn as an arrow, so the word is the only
-     door to its story. */
-  .via-link.story .sub.via {
-    pointer-events: auto;
-    cursor: pointer;
-    text-decoration: underline dotted;
-    text-underline-offset: 2px;
-  }
-  .via-link.story:hover .sub.via,
-  .via-link.story:focus-visible .sub.via {
-    fill: var(--accent);
-  }
-  .via-link:focus-visible {
-    outline: none;
-  }
-  .sub .via-word {
-    fill: var(--ink-2, var(--muted));
-  }
+  /* A box nothing points at, and which points at nothing, is not a step. It
+     stays on the page because a map that hides things teaches a reader to
+     distrust it, but it is drawn as a suggestion. */
   .lonely .box {
     stroke-dasharray: 3 3;
     fill: var(--paper-raised);
   }
   .lonely .label {
     fill: var(--muted);
-  }
-  .sub .dom {
-    fill: var(--dom, var(--muted));
   }
   .node:hover .box {
     stroke: var(--accent);
@@ -1027,16 +1285,25 @@
     stroke-width: 2;
     fill: var(--accent-soft);
   }
-
   .label {
     font: 600 12.5px var(--sans);
     fill: var(--ink);
     pointer-events: none;
   }
-  .sub {
-    font: 10.5px var(--mono);
-    fill: var(--muted);
+  /* What the part does. Wrapped and clamped by the browser, because SVG text
+     has no `text-overflow` and a guessed character count is a count that
+     spills the moment the type changes. */
+  .gist {
     pointer-events: none;
+    overflow: hidden;
+  }
+  .gist-text {
+    font: 10px/1.3 var(--sans);
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .door rect {
     fill: transparent;
@@ -1052,19 +1319,6 @@
     stroke: transparent;
     stroke-width: 12;
     cursor: pointer;
-  }
-  /* A dot means the arrow has prose behind it. It is the only thing on the
-     line that is not a fact about the graph. */
-  .story-dot {
-    fill: var(--accent);
-    pointer-events: none;
-    transition: opacity 140ms;
-  }
-  .story-dot.dim {
-    opacity: 0.3;
-  }
-  .edge-group:hover .story-dot {
-    fill: var(--edge-hot);
   }
   .edge-group:hover .edge {
     stroke: var(--accent);

@@ -1,6 +1,8 @@
 # Levels
 
-The whole application is always visible. A level decides how much of it you are looking at. The app opens at level 1, which is the whole system, and the density budget warns when that whole is too dense to read rather than quietly choosing a different view.
+The whole application is always visible. A level decides how much of it you are looking at.
+
+Each level is a complete description of the whole system, not a piece of it. Going deeper does not swap in a different picture; it adds detail to the same one. A reader who only ever opens level 1 has still been told everything the bundle says about how the system behaves — less finely, but without a hole. The app opens at level 1, which is the whole system, and the density budget warns when that whole is too dense to read rather than quietly choosing a different view.
 
 The decision is [0010](decisions/0010-levels.md). This is the reference.
 
@@ -14,7 +16,7 @@ editor               one segment    level 1
 ops.check            two segments   level 2
 ```
 
-At level `L`, every node with at most `L` segments is drawn. A node with children at `L` is a container; a node without children is a leaf drawn as itself.
+At level `L`, every node with at most `L` segments is drawn. A node with children at `L` stands for everything under it: the flow draws its children as the next step down rather than drawing a box around them.
 
 Nothing is stored and nothing is configured. The level is a function of the tree, so it cannot disagree with the tree.
 
@@ -58,7 +60,7 @@ Children are laid out inside their parent's rectangle, using ELK's hierarchical 
 
 Expanding a container relayouts that subtree, leaves the rest in place, and anchors the viewport on the node that was clicked. A full relayout on level change is fine inside the budget; incremental relayout of one subtree is a later optimisation.
 
-Layouts are cached per `(scope, level, layout_hash)`, so moving between levels costs nothing after the first visit. A container's position belongs to `layout.toml`; its children's positions are computed and cached, not committed.
+Layouts are cached per `(scope, level, structure_hash)`, so moving between levels costs nothing after the first visit. Every position is computed from the map and the level; none is committed.
 
 ## Representations
 

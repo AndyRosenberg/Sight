@@ -97,7 +97,7 @@ fn help() {
 
   sight check [path]              validate, exit 1 on any error
   sight levels [path]             every level and its density
-  sight view flow [--level N]     the flow at a level, nested by importance
+  sight view flow [--level N]     the system as one flowchart at a level
                 [--from ID]       start the story at a node
                 [--direction D]   top_down (default) or bottom_up
   sight nodes [path]              every node id, kind, and title
@@ -460,7 +460,6 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
         level,
         limit: flags.limit.unwrap_or(5_000),
         map: feature.and_then(|f| f.map.as_ref()),
-        layout: feature.map(|f| &f.layout),
         from: from.as_deref(),
         direction,
         ..Request::default()
@@ -486,61 +485,58 @@ fn view(root: &Path, flags: &Flags) -> Result<()> {
         if let Some(origin) = &slice.origin {
             println!("story starts at {origin}");
         }
-        // The picture is nesting, so the list is indentation: a box sits one
-        // step in from the box that needed it, and a box the flow never
-        // reaches sits at the margin under a line.
-        let by_id: std::collections::HashMap<&str, &sight_core::slice::SliceNode> =
-            slice.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-        let mut kids: std::collections::HashMap<&str, Vec<&sight_core::slice::SliceNode>> =
-            std::collections::HashMap::new();
-        let mut roots = Vec::new();
-        for n in &slice.nodes {
-            match by_id.get(n.inside.as_str()) {
-                Some(&parent) => kids.entry(parent.id.as_str()).or_default().push(n),
-                None => roots.push(n),
-            }
-        }
-        for list in kids.values_mut() {
-            list.sort_by(|a, b| a.x.total_cmp(&b.x));
-        }
-        roots.sort_by(|a, b| {
-            a.distance
-                .unwrap_or(u32::MAX)
-                .cmp(&b.distance.unwrap_or(u32::MAX))
+        // The picture is a flowchart, so the list is its rows: the boxes in
+        // the order the story reaches them, then the arrows that carry it
+        // from one to the next. A terminal cannot draw a line, but it can
+        // still be read in the order things happen.
+        let mut ordered: Vec<&sight_core::slice::SliceNode> = slice.nodes.iter().collect();
+        ordered.sort_by(|a, b| {
+            a.y.total_cmp(&b.y)
                 .then(a.x.total_cmp(&b.x))
+                .then(a.id.cmp(&b.id))
         });
-        fn show(
-            node: &sight_core::slice::SliceNode,
-            step: usize,
-            kids: &std::collections::HashMap<&str, Vec<&sight_core::slice::SliceNode>>,
-        ) {
-            let indent = if node.distance.is_some() {
-                "  ".repeat(step + 1)
-            } else {
-                "    ".to_string()
-            };
-            let via = if node.via.is_empty() {
-                String::new()
-            } else {
-                format!("{:<12}", node.via)
-            };
+        let story: Vec<_> = ordered
+            .iter()
+            .filter(|n| n.distance.is_some())
+            .copied()
+            .collect();
+        let apart: Vec<_> = ordered
+            .into_iter()
+            .filter(|n| n.distance.is_none())
+            .collect();
+        println!("  in the flow");
+        for node in &story {
             println!(
-                "{indent}{via}{:<10} {:<28} {:<9} {}",
+                "    {:<9} {:<28} {:<9} {}",
                 node.kind, node.id, node.state, node.title
             );
-            if let Some(list) = kids.get(node.id.as_str()) {
-                for kid in list {
-                    show(kid, step + 1, kids);
-                }
+        }
+        if !apart.is_empty() {
+            println!("  not in this flow");
+            for node in &apart {
+                println!("    {:<9} {:<28} {}", node.kind, node.id, node.state);
             }
         }
-        let mut apart = false;
-        for node in &roots {
-            if node.distance.is_none() && !apart {
-                println!("  not in this flow");
-                apart = true;
+        let y_of = |id: &str| {
+            slice
+                .nodes
+                .iter()
+                .find(|n| n.id == id)
+                .map(|n| n.y)
+                .unwrap_or(0.0)
+        };
+        let mut edges: Vec<&sight_core::slice::SliceEdge> = slice.edges.iter().collect();
+        edges.sort_by(|a, b| y_of(&a.from).total_cmp(&y_of(&b.from)));
+        if !edges.is_empty() {
+            println!("  arrows");
+            for e in edges {
+                let when = if e.when.is_empty() {
+                    String::new()
+                } else {
+                    format!("  [{}]", e.when)
+                };
+                println!("    {:<28} {:<10} {:<28}{}", e.from, e.kind, e.to, when);
             }
-            show(node, 0, &kids);
         }
     }
     Ok(())

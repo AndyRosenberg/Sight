@@ -2,7 +2,7 @@
 
 ## Principles
 
-- **A folder is a subject; a file is a concern.** A feature folder holds metadata, map, layout, and story as separate files. A node folder holds facts and narrative separately.
+- **A folder is a subject; a file is a concern.** A feature folder holds metadata, map, and story as separate files. A node folder holds facts and narrative separately.
 - **Data is TOML. Prose is Markdown.** Never mix them with frontmatter.
 - **The tree is the index.** No registry file, no database. The loader walks `.sight/` and builds the index in memory.
 - **IDs are stable and path-shaped.** A node id `core.workspace-loader` lives at `nodes/core/workspace-loader/`.
@@ -14,7 +14,7 @@
 |---|---|---|
 | Mapping | `node.toml` anchors, `feature.toml` refs | Where does this live in code? |
 | Feature | `feature.toml` | What change are we looking at? |
-| Diagram | `map.toml`, `layout.toml` | What is connected, and where is it drawn? |
+| Diagram | `map.toml` | What is connected, and which way does it flow? |
 | View | `views/*.toml` | Which projection is open? |
 | Decision | `decisions/*.toml` | What choice is open, and why? |
 | Narrative | `story.md`, `beats/*.md` | Why is it shaped this way? |
@@ -27,7 +27,6 @@
 ├── nodes/
 │   └── core/
 │       ├── map.toml            # optional: durable domain map
-│       ├── layout.toml         # optional: durable domain layout
 │       ├── edges/              # optional: one story per named edge
 │       │   └── index-reads-model.md
 │       └── workspace-loader/
@@ -42,7 +41,6 @@
     └── bootstrap/
         ├── feature.toml
         ├── map.toml
-        ├── layout.toml
         ├── story.md
         ├── beats/
         │   ├── 01-the-problem.md
@@ -87,7 +85,7 @@ root = "workspace.folder"      # the atom everything is made of
 - `narrative` budgets are hard caps enforced by `sight check`.
 - `vocabulary.edge_kinds` is the allowlist for every map. `vocabulary.ignored_env` lists environment variables the coverage check does not require a `config` node for.
 - A key this version does not read is a warning, not a silent no-op (`workspace.unknown_key`).
-- `walk` names two places to start reading, and both are node ids. `entry` is the action a person takes — the click, the request, the keystroke — and `root` is the atomic thing everything else is built from, such as the table or the folder. A flow read top-down starts at `entry` and nests inward; read bottom-up it starts at `root` and nests outward. A walk that names a node the bundle does not have is an error (`walk.unknown`), because a start the map cannot draw is a button that rearranges the picture around nothing.
+- `walk` names two places to start reading, and both are node ids. `entry` is the action a person takes — the click, the request, the keystroke — and `root` is the atomic thing everything else is built from, such as the table or the folder. A flow read top-down starts at `entry` and follows the arrows to the result; read bottom-up it starts at `root` and follows them the other way. A walk that names a node the bundle does not have is an error (`walk.unknown`), because a start the map cannot draw is a button that rearranges the picture around nothing.
 
 ### Two repositories, one map
 
@@ -260,6 +258,29 @@ nodes/core/edges/index-reads-model.md
 - Edge prose gets the same rules as node prose at a smaller budget (120 words): no headings, no bullets, the claim in the first sentence, every `[[link]]` resolving.
 - Edges are asked for one at a time over the API, not carried on every slice. A slice is drawn once; an edge is read once.
 
+### What decides a condition
+
+A condition is not a thing of its own, so its evidence is not a file of its own either: it is the branch that chooses this arrow, and that branch is a few lines inside the code at one of the ends. An edge names it the way a node names its home.
+
+```toml
+[[edges]]
+from = "api.flows"
+to = "notify.mail"
+kind = "emits"
+when = "When the transaction committed"
+id = "mail-after-commit"
+label = "the mail about a flow"
+
+[[edges.anchors]]
+path = "src/api/flows.rs"
+symbol = "function:commit_flow"
+```
+
+- An edge anchor is optional, and most edges have none: "this calls that" usually has no branch of its own. Write one when the reader of the condition would ask *where* — a `when` with an anchor opens the code at the line that tests it.
+- Point at the function that holds the test, not at the whole module and not at the other end in general. The anchor's job is to answer "where is this decided", and a file is a place, not an answer.
+- The same rules as a node anchor, because the same code checks them: the path must exist and stay inside the workspace (`anchor.path`, `anchor.outside`), the symbol must be in the file (`anchor.symbol`), and a `planned` anchor that has since been written warns (`anchor.built`).
+- An edge anchor never changes the drawing. A condition is still a caption on an arrow; the anchor is what the caption opens.
+
 ## Sessions
 
 A session is a bounded episode of work, usually one conversation with an agent. It exists to answer two questions a diff cannot: what did this work change, and how did we get here.
@@ -314,23 +335,13 @@ kind = "owns"
 - A domain map may reference any node, but a node outside the domain is a warning: it is probably an edge, not a member.
 - Domain maps make the architecture navigable without a feature open.
 
-## `layout.toml`
+## Positions
 
-Presentation only. If a node has no position, ELK computes one. Feature and domain maps may each have a layout file beside them.
-
-```toml
-schema = 1
-
-[nodes."core.workspace-loader"]
-x = 420
-y = 160
-
-[nodes."core.schema"]
-x = 160
-y = 160
-```
-
-Layout never affects validation or meaning. Deleting it must only change the picture.
+There is no layout file. Where a box goes is computed from the map every time: a
+row is one hop further along the flow, the boxes in a row are ordered by what
+points at them, and a band between two rows is as tall as the wires that cross
+it. A hand-written position is a second opinion about the same picture, and two
+opinions drift.
 
 ## `views/`
 
@@ -349,7 +360,6 @@ options = { direction = "top_down", group_by = "domain" }
 - `id` is unique within the feature or node.
 - `source` must exist and be compatible with the type. It is relative to the folder that contains `views/`.
 - An unknown `type` is a warning and falls back to the default for its layer.
-- `layout.toml` belongs to the `flow` view; views that do not need positions ignore it.
 - `options.direction` is `top_down` or `bottom_up` and decides which end of the story a flow view opens from. A reader who names a direction in the request overrides it.
 - See [views](views.md) for the visual and narrative types.
 

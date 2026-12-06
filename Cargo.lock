@@ -2821,7 +2821,7 @@ dependencies = [
 
 [[package]]
 name = "sight-cli"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -2830,7 +2830,7 @@ dependencies = [
 
 [[package]]
 name = "sight-core"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "serde",

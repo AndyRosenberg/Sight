@@ -8,19 +8,19 @@ See the shape of the code before you read it.
 
 Sight is a desktop workspace for understanding a codebase at three layers: a visual map of the system, the story of why it is shaped that way, and the source itself. The map is the front door. Narratives live in `.sight/` as plain files beside the code — not as comments inside it. While an agent works, the map updates live and decisions surface as files.
 
-Status: `0.1.2`, and it runs. The desktop app opens a repository, draws the system as a pipeline or as a walk from a start you choose, lists every story the bundle tells and lights the one you pick, and drills from a box to its story to the code underneath — where you can edit and save, and the app refuses to overwrite a file that moved while you were reading it.
+Status: `0.2.5`, and it runs. The desktop app opens a repository, draws the system as one flowchart — rows of steps joined by arrows, starting wherever a story starts — lists every story the bundle tells and lights the one you pick, and drills from a box to its story to the code underneath, where you can edit and save, and the app refuses to overwrite a file that moved while you were reading it.
 
 ## What it looks like
 
-The map is a nesting. The outermost box is the flow itself, the boxes inside it are what it needs in the order it needs them, and each of those holds what it needs in turn. Depth is importance, so the outlines alone tell the story. Colour is the domain. A dashed arrow carries a condition, and the pill on it says the condition in a sentence.
+The map is a flowchart. A row is a step; an arrow is a relation; nothing is drawn inside anything else. A box's row is how far the arrow is from the start, counted forward, so the start is always the top row and the whole path from a user's click to the database is one downward read. Each box carries what that part _does_, not only its name. Colour is the domain. A dashed arrow carries a condition, and the pill on it says the condition in a sentence.
 
 ![The whole system as a flow](docs/images/map.png)
 
-A nesting reads from either end, and which end you want is a fact about your question rather than about the code. Top-down starts at what a person experiences — the click, the request, the keystroke — and nests inward toward the result. Bottom-up starts at the work itself and nests outward toward what it moves. It is a parameter of the request, not a switch: `?direction=bottom_up`, or `sight view flow --direction bottom_up`. Boxes the flow cannot reach stay on the page, dimmed: a filter hides, a flow nests.
+The same arrows read from either end, and which end you want is a fact about your question rather than about the code. Top-down starts at what a person experiences — the click, the request, the keystroke — and follows the arrows to the result. Bottom-up starts at the work and follows them the other way. It is a parameter of the request, not a switch: `?direction=bottom_up`, or `sight view flow --direction bottom_up`. Boxes the flow cannot reach stay on the page, dimmed, because a flow that deletes the rest teaches a reader the system is smaller than it is.
 
 ![The same system read from the inside out](docs/images/directions.png)
 
-A bundle usually tells more than one story, and the header names the one you are reading. Picking another lights the parts it is about and leaves the rest of the system on the page at a lower weight — dimmed, never hidden, because a picture that removes the other four domains teaches a reader that the system is smaller than it is. With no story picked, the map is the whole system: every box lit, no change marked. A change only exists relative to a story, so nothing claims to be new until you choose one.
+A bundle usually tells more than one story, and the header names the one you are reading. Picking another lights the parts it is about and leaves the rest of the system on the page at a lower weight — dimmed, never hidden. With no story picked, the map is the whole system: every box lit, no change marked. A change only exists relative to a story, so nothing claims to be new until you choose one.
 
 ![The header lists the stories, and the chosen one lights its cast](docs/images/stories.png)
 
@@ -28,7 +28,7 @@ Click a box and its story opens beside the map. The story says why the shape is 
 
 ![A story beside its map](docs/images/story.png)
 
-Click an anchor and the code opens at the symbol, not at line one. `⌘S` saves. If an agent rewrote the file while you were reading it, the save is refused and `reload` is offered instead.
+Click an anchor and the code opens at the symbol, not at line one. The verbs stay off the arrows until you hover one, because a page of words competes with the boxes for the same attention. `⌘S` saves. If an agent rewrote the file while you were reading it, the save is refused and `reload` is offered instead.
 
 ![The code pane, open at an anchor](docs/images/code.png)
 
@@ -69,7 +69,7 @@ sight brief                        # Markdown for a coding agent
 - [Product](docs/product.md) — the problem, the experience, the principles.
 - [The Sight Protocol](docs/protocol.md) — resources, anchors, resolver, views, diagnostics, events.
 - [Views](docs/views.md) — visual and narrative view types, one model.
-- [Levels](docs/levels.md) — the whole application, coarsened by id depth.
+- [Levels](docs/levels.md) — the same whole system, told shorter or told longer.
 - [Selection](docs/selection.md) — selectors: scope, facets, radius, limit.
 - [Scale](docs/scale.md) — the viewport-shaped pipeline, index, renderer, budgets.
 - [Live mode](docs/live.md) — watch the agent build and answer decisions.
@@ -85,7 +85,7 @@ sight brief                        # Markdown for a coding agent
 - [Architecture](docs/architecture.md) — stack, modules, data flow, windows.
 - [References](docs/references.md) — Zed, VS Code, CodeMirror, tree-sitter, LSP, Lattix, Sourcetrail, sigma.js.
 - [Release](docs/release.md) — what a tag promises and the boxes still unticked.
-- [Decisions](docs/decisions/) — the ADRs, including why there is no DSL and why layout is a tree.
+- [Decisions](docs/decisions/) — the ADRs, including why there is no DSL and why the flow is a flowchart.
 
 ## The bet
 

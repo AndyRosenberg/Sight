@@ -297,3 +297,50 @@ fn a_walk_that_names_real_nodes_says_nothing() {
     assert!(!f.has(Severity::Error, "walk.unknown"));
     assert!(!f.has(Severity::Warning, "workspace.unknown_key"));
 }
+
+#[test]
+fn an_edge_anchor_lands_where_a_node_anchor_would() {
+    let f = Fixture::new("edge-anchor");
+    f.file("src/a.rb", "class Loader\n  def call\n  end\nend\n")
+        .node("a", "domain", "")
+        .node(
+            "a.one",
+            "module",
+            "\n[[anchors]]\npath = \"src/a.rb\"\nsymbol = \"class:Loader\"\n",
+        )
+        .node(
+            "a.two",
+            "module",
+            "\n[[anchors]]\npath = \"src/a.rb\"\nsymbol = \"method:call\"\n",
+        )
+        .map(
+            "a",
+            "[[nodes]]\nid = \"a.one\"\n\n[[nodes]]\nid = \"a.two\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\nid = \"branch\"\nwhen = \"When the loader is asked\"\n\n[[edges.anchors]]\npath = \"src/a.rb\"\nsymbol = \"method:run\"\n",
+        )
+        .edge_story("a", "branch");
+
+    // The same rules, so the same warning: a condition that points at a name
+    // the file does not have opens at line one, which reads as a bug in the
+    // app rather than a typo in the map.
+    assert!(f.has(Severity::Warning, "anchor.symbol"));
+}
+
+#[test]
+fn an_edge_anchor_outside_the_workspace_is_an_error() {
+    let f = Fixture::new("edge-anchor-outside");
+    f.node("a", "domain", "")
+        .node(
+            "a.one",
+            "module",
+            "\n[[anchors]]\npath = \"src/a.rb\"\n",
+        )
+        .node("a.two", "module", "\n[[anchors]]\npath = \"src/a.rb\"\n")
+        .file("src/a.rb", "def call\nend\n")
+        .map(
+            "a",
+            "[[nodes]]\nid = \"a.one\"\n\n[[nodes]]\nid = \"a.two\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"calls\"\nid = \"branch\"\nwhen = \"When the loader is asked\"\n\n[[edges.anchors]]\npath = \"../outside.rb\"\n",
+        )
+        .edge_story("a", "branch");
+
+    assert!(f.has(Severity::Error, "anchor.outside"));
+}

@@ -13,9 +13,11 @@
   let {
     edge,
     onselect,
+    onanchor,
   }: {
     edge: EdgeDetail;
     onselect: (id: string) => void;
+    onanchor: (path: string, symbol: string | null) => void;
   } = $props();
 
   const html = $derived(edge.story ? render(edge.story, () => undefined) : null);
@@ -59,6 +61,26 @@
       it, and the reason appears here.
     </p>
   {/if}
+
+  <!-- The code that decides the branch. A condition is not a thing of its
+       own, so its evidence is the `if` that chooses it rather than the two
+       ends in general: clicking this opens the file where the choice is
+       made, at the line. -->
+  <section class="anchors">
+    <div class="kind">Decided in</div>
+    {#each edge.anchors as anchor (anchor.path + (anchor.symbol ?? ""))}
+      <button class="anchor" onclick={() => onanchor(anchor.path, anchor.symbol)}>
+        <span class="path">{anchor.path}</span>
+        {#if anchor.symbol}<span class="sym">{anchor.symbol}</span>{/if}
+        {#if anchor.planned}<span class="planned">planned</span>{/if}
+      </button>
+    {:else}
+      <p class="none">
+        No anchor. When this relation has a branch of its own, name the code that tests it beside
+        the edge in the map and the Code tab opens there.
+      </p>
+    {/each}
+  </section>
 
   <section class="anchors">
     <div class="kind">Declared in</div>
@@ -153,6 +175,36 @@
     margin-top: 26px;
     padding-top: 16px;
     border-top: 1px solid var(--line);
+  }
+  .anchor {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    padding: 5px 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .anchor:hover .path,
+  .anchor:hover .sym {
+    color: var(--accent);
+  }
+  .sym {
+    font: 11.5px var(--mono);
+    color: var(--ink-soft);
+  }
+  .planned {
+    font: 9.5px var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 1px 5px;
   }
   .path {
     font: 11.5px var(--mono);

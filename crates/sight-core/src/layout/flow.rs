@@ -1,38 +1,32 @@
-//! Flow: the story of what happens, drawn as nesting.
+//! Flow: the story of what happens, drawn as a flowchart.
 //!
-//! A flow is not a scatter of boxes with arrows between them. It is a story,
-//! and a story has a shape: the most important thing in it is the outermost
-//! box, and everything the story needs in order to happen sits inside that
-//! box, in the order it is needed. A reader who can see the shape can tell
-//! what happens without reading a label, and the labels are there to confirm
-//! what the shape already said.
+//! A reader arrives with one question — what happens when someone does this —
+//! and the only thing that answers it is a chain they can trace. So the
+//! picture is a chain: the place the story starts at the top, everything it
+//! touches in the row below, everything *that* touches below that, and an
+//! arrow for every relation, including the ones a folder tree would have
+//! turned into nesting. Nesting was the earlier answer and it was wrong: a
+//! box drawn inside a box has no arrow between them, so the one thing a
+//! reader came to do — follow the flow from the click to the end — stopped at
+//! the first boundary.
 //!
-//! The shape comes from distance. Start at the place the story starts, take
-//! one step out along every relation, and the place you reach first is the
-//! place that matters first. That walk makes a spanning tree, and the tree is
-//! the picture: depth in the tree is importance to the flow, so the outermost
-//! box is the flow itself and the boxes inside it are what the flow needs.
+//! Rank comes from distance, not from importance. Start at the place the
+//! story starts, take one step along every relation, and a box's row is how
+//! far the story had to travel to reach it. Two boxes in one row are two
+//! things happening at the same stage, which is exactly what a reader
+//! comparing them wants to see.
 //!
-//! Two directions read the same tree. Top-down starts at the thing a person
-//! experiences and nests the consequences inside it, so the outside of the
-//! picture is the surface and the inside is the result. Bottom-up starts at
-//! the thing the system is really doing and nests what that touches inside
-//! it. Neither is more true; they answer different questions, and the caller
-//! says which one it asked.
+//! Two directions read the same chain. Top-down starts at the thing a person
+//! does and follows the consequences down the page; bottom-up starts at the
+//! work the system does and follows what leads to it. Neither is more true;
+//! the caller says which one it asked for.
 //!
-//! Sizes are honest. A leaf is the smallest box that reads at a glance, and a
-//! container is exactly its children plus a band for the title and padding to
-//! breathe, so no box is ever bigger than what it holds. Children wrap at
-//! three leaves a row, which keeps the width of the whole picture bounded by
-//! its depth instead of by its node count: a bundle ten times larger gets
-//! taller, not wider, and a picture that fits today keeps fitting.
-//!
-//! Nothing is dropped. A node the flow never reaches is not part of the
-//! story, but it is still part of the system, so it is drawn apart from the
-//! tree and dimmed. A flow that deletes the rest of the system teaches a
-//! reader that the system is smaller than it is.
+//! Nothing is dropped. A node the flow never reaches is still part of the
+//! system, so it is drawn apart from the chain and dimmed. A flow that
+//! deletes the rest of the system teaches a reader that the system is
+//! smaller than it is.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::index::Index;
 
@@ -41,23 +35,27 @@ use super::{children_of, Box2, Direction, Placement};
 /// The smallest box that reads at a glance. Below this a title wraps and the
 /// picture stops being skimmable, which is the one thing it is for.
 pub const LEAF_W: f32 = 208.0;
-pub const LEAF_H: f32 = 52.0;
-/// The band at the top of a box that holds something. The title lives at
-/// the top of it and a condition hangs at the bottom of it, so the story
-/// below starts clear of both. A band is nearly a leaf's height, which is
-/// what makes nesting read as one rhythm rather than as two.
-pub const BAND_H: f32 = 48.0;
-pub const PAD: f32 = 16.0;
-pub const GAP: f32 = 16.0;
-pub const ROW_GAP: f32 = 14.0;
-/// Space between two trees when the flow starts in more than one place.
-pub const ROOT_GAP: f32 = 40.0;
+pub const LEAF_H: f32 = 72.0;
+/// Space between two boxes in one row.
+pub const GAP: f32 = 22.0;
+/// Space between two rows. Wider than the gap between boxes, because the
+/// arrows that cross it are what a reader follows, and an arrow with no room
+/// to be seen is a line that ends.
+pub const ROW_GAP: f32 = 92.0;
+/// The least room one wire needs to be followed: enough to see it, and
+/// enough for the word that says what it does.
+pub const WIRE_LANE: f32 = 26.0;
+/// How many boxes one stage may put side by side. A stage wider than this is
+/// wider than the pane, and a picture that has to be panned to be read is a
+/// picture that has not been laid out. The lines of a split stage sit closer
+/// together than two stages do, because they are one stage.
+pub const PER_ROW: usize = 3;
+/// The gap between two lines of the same stage.
+pub const TIGHT: f32 = 40.0;
 /// Distance from the top-left of the picture to the first box.
 pub const ORIGIN: f32 = 48.0;
 /// Space between the story and the boxes that are not in it.
 pub const APART: f32 = 72.0;
-/// The widest a row of children may get before it wraps.
-pub const ROW_W: f32 = LEAF_W * 3.0 + GAP * 2.0;
 
 pub fn place(
     idx: &Index,
@@ -65,17 +63,18 @@ pub fn place(
     edges: &[(u32, u32)],
     start: Option<u32>,
     direction: Direction,
+    cast: Option<&std::collections::HashSet<String>>,
 ) -> Placement {
-    let children = children_of(idx, drawn);
-
-    // A container is not a step. At the level a reader asked for, a box that
-    // holds other drawn boxes is the filing system, and the flow is what
-    // happens between the things filed. The nesting in this picture is
-    // importance, not folders.
+    // A folder is not a step. At the level a reader asked for, a node whose
+    // children are also drawn is the filing system, and the flow is what
+    // happens between the things filed. Dropping it is not nesting: nothing
+    // is drawn inside anything, and every relation between the steps that
+    // remain is still an arrow.
+    let folders = children_of(idx, drawn);
     let mut steps: Vec<u32> = drawn
         .iter()
         .copied()
-        .filter(|n| !children.contains_key(n))
+        .filter(|n| !folders.contains_key(n))
         .collect();
     steps.sort_by_key(|&i| idx.name(i).to_string());
     if steps.is_empty() {
@@ -85,111 +84,148 @@ pub fn place(
     let slot: HashMap<u32, usize> = steps.iter().enumerate().map(|(s, &n)| (n, s)).collect();
     let n = steps.len();
 
-    // One arc per pair, so a pair of nodes that talk to each other six times
-    // does not make six neighbours.
+    // One arc per ordered pair: two nodes that talk to each other six times
+    // are still one step apart.
     let mut forward: HashSet<(usize, usize)> = HashSet::new();
-    let mut near: Vec<Vec<usize>> = vec![Vec::new(); n];
     for &(a, b) in edges {
         let (Some(&a), Some(&b)) = (slot.get(&a), slot.get(&b)) else {
             continue;
         };
-        if a == b || !forward.insert((a, b)) {
-            continue;
-        }
-        near[a].push(b);
-        near[b].push(a);
-    }
-
-    let roots = pick_roots(
-        &steps,
-        &near,
-        &forward,
-        start.and_then(|s| slot.get(&s).copied()),
-        direction,
-    );
-    let (parent, depth) = walk(&near, &roots);
-
-    // Order children the way the flow reaches them: what a box does comes
-    // before what is done to it when the story runs outward, and the reverse
-    // when it runs inward. Ties break on id so two runs agree.
-    let mut kids: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for (s, p) in parent.iter().enumerate() {
-        if let Some(p) = *p {
-            kids[p].push(s);
+        if a != b {
+            forward.insert((a, b));
         }
     }
-    for list in kids.iter_mut() {
-        list.sort_by_key(|&k| {
-            let outward = forward.contains(&(parent[k].unwrap_or(k), k));
-            let first = match direction {
-                Direction::TopDown => !outward,
-                Direction::BottomUp => outward,
-            };
-            (first, steps[k])
-        });
+    // The arrows the reader follows. Bottom-up reads the same relations
+    // backwards, so the chain is the same chain with the same arrows on it.
+    let flow: Vec<(usize, usize)> = match direction {
+        Direction::TopDown => forward.iter().copied().collect(),
+        Direction::BottomUp => forward.iter().map(|&(a, b)| (b, a)).collect(),
+    };
+    let mut flow = flow;
+    flow.sort_unstable();
+
+    let mut out: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut into: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(a, b) in &flow {
+        out[a].push(b);
+        into[b].push(a);
     }
 
-    // Size from the leaves up: a container is its children plus a band and
-    // padding, so a box is never larger than what it actually holds.
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by_key(|&s| (std::cmp::Reverse(depth[s]), steps[s]));
-    let mut size: Vec<(f32, f32)> = vec![(LEAF_W, LEAF_H); n];
-    let mut rows: Vec<Vec<Vec<usize>>> = vec![Vec::new(); n];
-    for &s in &order {
-        if kids[s].is_empty() {
-            continue;
-        }
-        let mut packed: Vec<Vec<usize>> = Vec::new();
-        let mut row: Vec<usize> = Vec::new();
-        let mut row_w = 0.0f32;
-        for &k in &kids[s] {
-            let kw = size[k].0;
-            if !row.is_empty() && row_w + GAP + kw > ROW_W {
-                packed.push(std::mem::take(&mut row));
-                row_w = 0.0;
-            }
-            row_w += if row.is_empty() { kw } else { GAP + kw };
-            row.push(k);
-        }
-        if !row.is_empty() {
-            packed.push(row);
-        }
-        let widest = packed
-            .iter()
-            .map(|r| r.iter().map(|&k| size[k].0).sum::<f32>() + GAP * (r.len() as f32 - 1.0))
-            .fold(0.0f32, f32::max);
-        let tall: f32 = packed
-            .iter()
-            .map(|r| r.iter().map(|&k| size[k].1).fold(0.0f32, f32::max))
-            .sum::<f32>()
-            + ROW_GAP * (packed.len() as f32 - 1.0);
-        size[s] = (widest + PAD * 2.0, BAND_H + tall + PAD);
-        rows[s] = packed;
-    }
+    let roots = pick_roots(&out, &into, start.and_then(|s| slot.get(&s).copied()));
+    let depth = layers(&out, &roots, n);
 
-    // Place from the outside in. Children start below the band, left to
-    // right, so reading order is the order the flow reaches them.
-    let mut boxes: Vec<Box2> = vec![Box2::default(); n];
-    let mut x = ORIGIN;
-    for &root in &roots {
-        place_at(root, x, ORIGIN, &rows, &size, &mut boxes);
-        x += size[root].0 + ROOT_GAP;
-    }
+    // A row is a hop forward from where the story starts, and the start is
+    // always the top row. Nothing is drawn above it: a box that points *at*
+    // the start happens elsewhere, at another time, and drawing it above
+    // would make the page read upwards while the arrows point down.
+    let mut rank: Vec<Option<u32>> = depth.clone();
+    let named: Vec<&str> = steps.iter().map(|&i| idx.name(i)).collect();
+    split_by_importance(&named, cast, &mut rank);
 
-    // What the flow never reaches is drawn apart, below the story, in the
-    // same reading order. It is not part of what happens, and the picture
-    // says so by not putting it inside.
-    let story_bottom = roots
+    // Rows in order. A row is a stage of the story, so its boxes are ordered
+    // by where the row above points: two boxes that share a predecessor sit
+    // under it, which is what keeps the arrows short enough to follow.
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    for (s, &r) in rank.iter().enumerate() {
+        let Some(r) = r else { continue };
+        let r = r as usize;
+        if rows.len() <= r {
+            rows.resize(r + 1, Vec::new());
+        }
+        rows[r].push(s);
+    }
+    for row in rows.iter_mut() {
+        row.sort_unstable();
+    }
+    order_rows(&mut rows, &into, &out);
+    let roots: Vec<String> = steps
         .iter()
-        .map(|&r| boxes[r].bottom())
-        .fold(0.0f32, f32::max);
-    let mut apart: Vec<usize> = (0..n)
-        .filter(|&s| parent[s].is_none() && !roots.contains(&s))
+        .map(|&i| idx.name(i).split('.').next().unwrap_or("").to_string())
         .collect();
-    apart.sort_by_key(|&s| steps[s]);
+    cluster_rows(&roots, &mut rows);
+
+    // A stage wider than the pane is split into lines. They are still one
+    // stage — nothing about the story changed — so they sit close together,
+    // and only the last line of a stage is followed by a full band.
+    let mut vrows: Vec<Vec<usize>> = Vec::with_capacity(rows.len());
+    let mut tight: Vec<bool> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let chunks: Vec<Vec<usize>> = row.chunks(PER_ROW).map(|c| c.to_vec()).collect();
+        let last = chunks.len().saturating_sub(1);
+        for (i, chunk) in chunks.into_iter().enumerate() {
+            vrows.push(chunk);
+            tight.push(i < last);
+        }
+    }
+    let rows = vrows;
+    let mut at: Vec<usize> = vec![usize::MAX; n];
+    for (r, row) in rows.iter().enumerate() {
+        for &s in row {
+            at[s] = r;
+        }
+    }
+
+    // Place. Each row is centred on the widest row, so the chain runs down
+    // the middle of the page instead of drifting right.
+    let width = |row: &Vec<usize>| {
+        row.iter().map(|_| LEAF_W).sum::<f32>() + GAP * (row.len().max(1) as f32 - 1.0)
+    };
+    let widest = rows.iter().map(width).fold(0.0f32, f32::max);
+
+    // A band is as tall as the traffic through it. Four wires crossing in the
+    // same ninety pixels are four wires a reader cannot tell apart, and the
+    // condition written on one of them has nowhere to sit. Counting the wires
+    // that cross each boundary costs one pass and buys the picture its air.
+    let mut traffic = vec![0usize; rows.len()];
+    for &(a, b) in &flow {
+        let (ra, rb) = (at[a], at[b]);
+        if ra == usize::MAX || rb == usize::MAX {
+            continue;
+        }
+        let (lo, hi) = (ra.min(rb), ra.max(rb));
+        if lo == hi {
+            traffic[lo] += 1;
+        } else {
+            for lane in &mut traffic[lo..hi] {
+                *lane += 1;
+            }
+        }
+    }
+    let band = |row: usize| {
+        let wires = traffic.get(row).copied().unwrap_or(0) as f32;
+        let room = ROW_GAP.max(WIRE_LANE * wires + 28.0);
+        if tight.get(row).copied().unwrap_or(false) {
+            TIGHT.min(room)
+        } else {
+            room
+        }
+    };
+
+    let mut boxes: Vec<Box2> = vec![Box2::default(); n];
+    let mut y = ORIGIN;
+    for (r, row) in rows.iter().enumerate() {
+        let mut x = ORIGIN + (widest - width(row)) / 2.0;
+        for &s in row {
+            boxes[s] = Box2 {
+                x,
+                y,
+                w: LEAF_W,
+                h: LEAF_H,
+            };
+            x += LEAF_W + GAP;
+        }
+        y += LEAF_H + band(r);
+    }
+
+    // What the flow never reaches is drawn apart, below the chain, in id
+    // order. It is not part of what happens, and the picture says so by not
+    // putting it in a row.
+    let story_bottom = y - band(rows.len().saturating_sub(1));
+    let mut apart: Vec<usize> = (0..n).filter(|&s| rank[s].is_none()).collect();
+    apart.sort_unstable();
     let (mut ax, mut ay) = (ORIGIN, story_bottom + APART);
     for s in apart {
-        if ax > ORIGIN && ax + LEAF_W > ORIGIN + ROW_W {
+        if ax > ORIGIN && ax + LEAF_W > ORIGIN + widest {
             ax = ORIGIN;
             ay += LEAF_H + GAP;
         }
@@ -206,107 +242,185 @@ pub fn place(
     for (s, &node) in steps.iter().enumerate() {
         out.boxes.insert(node, boxes[s]);
         out.drawn.push(node);
-        out.ranks.insert(node, depth[s]);
-        if let Some(p) = parent[s] {
-            out.parent.insert(node, steps[p]);
-            out.distance.insert(node, depth[s]);
+        if let Some(r) = rank[s] {
+            out.ranks.insert(node, r);
+            // Distance is hops, not rows: a reader asking "how far from the
+            // click" wants a number that does not depend on where the page
+            // put the first row.
+            out.distance.insert(node, depth[s].unwrap_or(0));
         }
-    }
-    // The roots are rank zero: the outermost box is the story itself.
-    for &root in &roots {
-        out.distance.insert(steps[root], 0);
     }
     out
 }
 
+/// Push everything the story does not name below everything it does.
+///
+/// A reading says which parts of the system it is about, and the rest of the
+/// system does not stop existing: it is context, dimmed and clickable, but it
+/// should not be what meets the eye. So the story keeps its ladder, in time,
+/// and the context gets its own ladder starting at the row after the story's
+/// last one. Same arrows, same distances, only the ordering of importance,
+/// which is the one thing a reader cannot recover from a picture afterwards.
+fn split_by_importance(
+    named: &[&str],
+    cast: Option<&std::collections::HashSet<String>>,
+    rank: &mut [Option<u32>],
+) {
+    let Some(set) = cast else { return };
+    let marks = named
+        .iter()
+        .map(|&name| set.contains(name))
+        .collect::<Vec<bool>>();
+    // A row is a moment, so the story's rows are renumbered to be
+    // consecutive: leaving the gaps the context left behind would put empty
+    // height in the middle of the story, and a blank strip reads as a step
+    // with nothing in it.
+    let mut story: Vec<u32> = marks
+        .iter()
+        .zip(rank.iter())
+        .filter(|(s, r)| **s && r.is_some())
+        .map(|(_, r)| r.unwrap())
+        .collect();
+    story.sort_unstable();
+    story.dedup();
+    let first_ctx = marks
+        .iter()
+        .zip(rank.iter())
+        .filter(|(s, r)| !**s && r.is_some())
+        .map(|(_, r)| r.unwrap())
+        .min();
+    // One side of the split missing means there is nothing to move: either
+    // the reading names everything, or it names nothing that is drawn.
+    let (Some(first), true) = (first_ctx, !story.is_empty() && story.len() < marks.len()) else {
+        return;
+    };
+    let rows: HashMap<u32, u32> = story
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| (r, i as u32))
+        .collect();
+    let next = story.len() as u32;
+    for s in 0..marks.len() {
+        let Some(d) = rank[s] else { continue };
+        rank[s] = Some(if marks[s] {
+            rows[&d]
+        } else {
+            next + (d - first)
+        });
+    }
+}
+
 /// Where the story starts. An explicit start wins, because a reader who
-/// pointed at a box meant it. Otherwise the bundle's walk decides: the thing
-/// a person does for top-down, the thing the system is made of for
-/// bottom-up. A bundle with no walk still gets a picture, so the flow starts
-/// where the arrows do: the boxes nothing points at, or, reading inward, the
-/// boxes that point at nothing.
-fn pick_roots(
-    steps: &[u32],
-    near: &[Vec<usize>],
-    forward: &HashSet<(usize, usize)>,
-    start: Option<usize>,
-    direction: Direction,
-) -> Vec<usize> {
+/// pointed at a box meant it. Otherwise the chain starts where the arrows
+/// do: the boxes nothing points at. A bundle where every box has an arrow
+/// in is a loop, and the only honest place to start a loop is anywhere; the
+/// box with the most relations is the least arbitrary anywhere.
+fn pick_roots(out: &[Vec<usize>], into: &[Vec<usize>], start: Option<usize>) -> Vec<usize> {
     if let Some(s) = start {
         return vec![s];
     }
-    let n = steps.len();
-    let mut incoming = vec![false; n];
-    let mut outgoing = vec![false; n];
-    for &(a, b) in forward {
-        outgoing[a] = true;
-        incoming[b] = true;
-    }
-    let ends: Vec<usize> = (0..n)
-        .filter(|&s| match direction {
-            Direction::TopDown => !incoming[s],
-            Direction::BottomUp => !outgoing[s],
-        })
-        .collect();
-    // Every box has an arrow in and an arrow out: the flow is a loop, and
-    // the only honest place to start a loop is anywhere. The first box in
-    // id order is stable and the reader can see the cycle for what it is.
+    let ends: Vec<usize> = (0..into.len()).filter(|&s| into[s].is_empty()).collect();
     if ends.is_empty() {
-        return vec![(0..n).max_by_key(|&s| near[s].len()).unwrap_or(0)];
+        return vec![(0..into.len())
+            .max_by_key(|&s| out[s].len() + into[s].len())
+            .unwrap_or(0)];
     }
     ends
 }
 
-/// Distance from the starts, undirected. The first box to reach another one
-/// is its parent, which is what makes the tree read as a story rather than as
-/// a shortest-path table: a box belongs to the nearest thing that needed it.
-fn walk(near: &[Vec<usize>], roots: &[usize]) -> (Vec<Option<usize>>, Vec<u32>) {
-    let n = near.len();
-    let mut parent: Vec<Option<usize>> = vec![None; n];
-    let mut depth: Vec<u32> = vec![0; n];
-    let mut seen = vec![false; n];
-    let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+/// How far the story travels to reach each box, in either direction. Breadth
+/// first outward, so a box sits one row under the first thing that needed
+/// it; and breadth first inward, so a box that leads to the start sits one
+/// row above. Both are hops from the same place, and the page reads down
+/// whichever way they fall.
+fn layers(out: &[Vec<usize>], roots: &[usize], n: usize) -> Vec<Option<u32>> {
+    let mut depth: Vec<Option<u32>> = vec![None; n];
+    let mut queue: VecDeque<usize> = VecDeque::new();
     for &r in roots {
-        seen[r] = true;
+        depth[r] = Some(0);
         queue.push_back(r);
     }
     while let Some(s) = queue.pop_front() {
-        let mut next = near[s].clone();
-        next.sort_unstable();
-        for t in next {
-            if !seen[t] {
-                seen[t] = true;
-                parent[t] = Some(s);
-                depth[t] = depth[s] + 1;
+        let here = depth[s].unwrap_or(0);
+        for &t in &out[s] {
+            if depth[t].is_none() {
+                depth[t] = Some(here + 1);
                 queue.push_back(t);
             }
         }
     }
-    (parent, depth)
+    depth
 }
 
-fn place_at(
-    s: usize,
-    x: f32,
-    y: f32,
-    rows: &[Vec<Vec<usize>>],
-    size: &[(f32, f32)],
-    boxes: &mut [Box2],
-) {
-    boxes[s] = Box2 {
-        x,
-        y,
-        w: size[s].0,
-        h: size[s].1,
-    };
-    let mut cy = y + BAND_H;
-    for row in &rows[s] {
-        let mut cx = x + PAD;
-        for &k in row {
-            place_at(k, cx, cy, rows, size, boxes);
-            cx += size[k].0 + GAP;
+/// Group each row by domain, keeping the groups where the barycentre put
+/// them. A busy page is not unreadable because there are many boxes; it is
+/// unreadable because the colours are scrambled, so three arrows leaving a
+/// domain go to three different ends of it and a reader has to follow each
+/// one to find out where they went. Put a domain's boxes next to each other
+/// and the same three arrows land side by side in one place.
+///
+/// This is colour doing the work instead of rectangles: the domain still
+/// only means what it means, and nothing is drawn around anything.
+fn cluster_rows(roots: &[String], rows: &mut [Vec<usize>]) {
+    for row in rows.iter_mut() {
+        if row.len() < 3 {
+            continue;
         }
-        cy += row.iter().map(|&k| size[k].1).fold(0.0f32, f32::max) + ROW_GAP;
+        // A group sits where its members already were, so clustering pulls
+        // colours together without moving a group away from what it connects
+        // to.
+        let mut sum: HashMap<&str, (f32, u32)> = HashMap::new();
+        for (i, &s) in row.iter().enumerate() {
+            let entry = sum.entry(roots[s].as_str()).or_insert((0.0, 0));
+            entry.0 += i as f32;
+            entry.1 += 1;
+        }
+        let mean: HashMap<&str, f32> = sum
+            .into_iter()
+            .map(|(key, (s, n))| (key, s / n.max(1) as f32))
+            .collect();
+        let mut keyed: Vec<(f32, &str, usize)> = row
+            .iter()
+            .map(|&s| (mean[roots[s].as_str()], roots[s].as_str(), s))
+            .collect();
+        keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)).then(a.2.cmp(&b.2)));
+        *row = keyed.into_iter().map(|(_, _, s)| s).collect();
+    }
+}
+
+/// Two passes of barycentre ordering: each box moves to the average position
+/// of the things that point at it, then of the things it points at. One pass
+/// fixes most crossings and two is where the picture stops changing; a
+/// solver would be a second layout algorithm to keep in step with this one.
+fn order_rows(rows: &mut [Vec<usize>], into: &[Vec<usize>], out: &[Vec<usize>]) {
+    let mut at: HashMap<usize, f32> = HashMap::new();
+    for row in rows.iter() {
+        for (i, &s) in row.iter().enumerate() {
+            at.insert(s, i as f32);
+        }
+    }
+    for pass in 0..2 {
+        let near = if pass == 0 { into } else { out };
+        for row in rows.iter_mut() {
+            let mut keyed: Vec<(f32, usize)> = row
+                .iter()
+                .map(|&s| {
+                    let list = &near[s];
+                    let mean = if list.is_empty() {
+                        at.get(&s).copied().unwrap_or(0.0)
+                    } else {
+                        list.iter().filter_map(|t| at.get(t).copied()).sum::<f32>()
+                            / list.len() as f32
+                    };
+                    (mean, s)
+                })
+                .collect();
+            keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            *row = keyed.into_iter().map(|(_, s)| s).collect();
+            for (i, &s) in row.iter().enumerate() {
+                at.insert(s, i as f32);
+            }
+        }
     }
 }
 
@@ -314,18 +428,65 @@ fn place_at(
 mod tests {
     use super::*;
 
+    /// A chain of three: one arrow each, so the rows are one box each.
     #[test]
-    fn a_container_is_its_children_plus_a_band() {
-        // Two leaves side by side inside one container.
-        let size = [(LEAF_W, LEAF_H), (LEAF_W, LEAF_H), (0.0, 0.0)];
-        let rows = vec![vec![], vec![], vec![vec![0, 1]]];
-        let mut boxes = vec![Box2::default(); 3];
-        let mut size = size;
-        size[2] = (LEAF_W * 2.0 + GAP + PAD * 2.0, BAND_H + LEAF_H + PAD);
-        place_at(2, 0.0, 0.0, &rows, &size, &mut boxes);
-        assert_eq!(boxes[2].w, LEAF_W * 2.0 + GAP + PAD * 2.0);
-        assert_eq!(boxes[0].x, PAD);
-        assert_eq!(boxes[0].y, BAND_H);
-        assert_eq!(boxes[1].x, PAD + LEAF_W + GAP);
+    fn a_chain_is_one_box_per_row() {
+        let out = vec![vec![1], vec![2], vec![]];
+        let depth = layers(&out, &[0], 3);
+        assert_eq!(depth, vec![Some(0), Some(1), Some(2)]);
+    }
+
+    /// Two consequences of one step land in the same row, because they
+    /// happen at the same stage and a reader comparing them wants that.
+    #[test]
+    fn two_consequences_share_a_row() {
+        let out = vec![vec![1, 2], vec![], vec![]];
+        let depth = layers(&out, &[0], 3);
+        assert_eq!(depth, vec![Some(0), Some(1), Some(1)]);
+    }
+
+    /// A box that points *at* the start is not above it. It happens at
+    /// another time and somewhere else, so the story does not put it in a
+    /// row: the start is the top row and the page reads downwards.
+    #[test]
+    fn a_caller_is_not_above_the_start() {
+        let out = vec![vec![1], vec![]];
+        let depth = layers(&out, &[1], 2);
+        assert_eq!(depth, vec![None, Some(0)]);
+    }
+
+    /// The story is what the reading names, and the rest of the system goes
+    /// below it rather than between its rows.
+    #[test]
+    fn what_the_story_does_not_name_goes_below() {
+        // api.one -> db.two -> api.three -> api.four, with the middle step
+        // left out of the reading. One ladder puts it in the middle; the
+        // reading puts it after the story is over.
+        let cast = ["api.one", "api.three", "api.four"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<std::collections::HashSet<_>>();
+        let mut plain = vec![Some(0), Some(1), Some(2), Some(3)];
+        split_by_importance(
+            &["api.one", "db.two", "api.three", "api.four"],
+            None,
+            &mut plain,
+        );
+        assert_eq!(plain, vec![Some(0), Some(1), Some(2), Some(3)]);
+        let mut ranked = vec![Some(0), Some(1), Some(2), Some(3)];
+        split_by_importance(
+            &["api.one", "db.two", "api.three", "api.four"],
+            Some(&cast),
+            &mut ranked,
+        );
+        assert_eq!(ranked, vec![Some(0), Some(3), Some(1), Some(2)]);
+    }
+
+    /// A box nothing points at and nothing points from is not in the story.
+    #[test]
+    fn an_unreached_box_has_no_row() {
+        let out = vec![vec![1], vec![], vec![]];
+        let depth = layers(&out, &[0], 3);
+        assert_eq!(depth[2], None);
     }
 }

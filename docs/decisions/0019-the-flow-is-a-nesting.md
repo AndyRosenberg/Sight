@@ -1,6 +1,6 @@
 # 0019. The flow is a nesting, not a scatter
 
-Status: accepted
+Status: superseded by [0020](0020-the-flow-is-a-flowchart.md)
 
 ## The problem
 

@@ -70,6 +70,10 @@ id = "pill-click"
 label = "a click on the stroke or the pill"
 when = "When the arrow carries a story"
 
+[[edges.anchors]]
+path = "src/lib/panes/Edge.svelte"
+symbol = "constant:html"
+
 [[edges]]
 from = "web.bridge"
 to = "shell.app"
@@ -78,6 +82,10 @@ id = "ipc"
 label = "one command per question"
 when = "When the window is the app"
 
+[[edges.anchors]]
+path = "src/lib/bridge.ts"
+symbol = "constant:inTauri"
+
 [[edges]]
 from = "web.bridge"
 to = "cli.serve"
@@ -85,3 +93,8 @@ kind = "calls"
 id = "http"
 label = "the same questions over HTTP"
 when = "When the page is in a browser"
+
+[[edges.anchors]]
+path = "src/lib/bridge.ts"
+symbol = "function:call"
+

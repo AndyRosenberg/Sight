@@ -19,3 +19,7 @@ kind = "reads"
 when = "When the person asks for the total"
 id = "asks-for-a-total"
 label = "the sum it prints"
+
+[[edges.anchors]]
+path = "ledger/cli.py"
+symbol = "function:main"

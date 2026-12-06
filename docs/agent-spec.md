@@ -23,12 +23,11 @@ This file is the contract. `sight spec` prints it. `sight brief <feature>` print
 - Every `[[link]]` in a story must resolve to a node or feature id.
 - Do not add explanatory comments to source code. Put the explanation in the node story.
 - Do not rewrite a story you did not affect unless the brief asks you to.
-- Do not touch `layout.toml` unless positions are missing or visibly wrong.
 - If a new edge kind is needed, add it to `[vocabulary] edge_kinds` in `workspace.toml` first.
 - If the code does not exist yet, set `planned = true` on the anchor.
 - Do not write `views/` unless the brief asks. `flow`, `prose`, and `source` are the defaults.
 - Do not write SVG, HTML, or view scripts. The agent writes data, prose, and decisions.
-- Name the walk. `[walk] entry` in `workspace.toml` is the action a person takes — the click, the request, the keystroke — and `[walk] root` is the atomic thing everything else is made of, such as the table or the folder. Two ids, both real nodes. The flow is a nesting: read top-down it starts at `entry` and puts what that needs inside it, and read bottom-up it starts at `root` and puts what that moves inside it. A bundle with no walk still draws; it starts wherever the arrows do.
+- Name the walk. `[walk] entry` in `workspace.toml` is the action a person takes — the click, the request, the keystroke — and `[walk] root` is the atomic thing everything else is made of, such as the table or the folder. Two ids, both real nodes. The flow is a flowchart: read top-down it starts at `entry` and follows the arrows through what that needs, and read bottom-up it starts at `root` and follows the same arrows the other way. Nothing is drawn inside anything. A bundle with no walk still draws; it starts wherever the arrows do.
 - The files are the truth. Live mode is a courtesy to an open window, not a step in the build. If the app never hears about a write, the next person to open the workspace still sees the right thing.
 - If you add an environment variable, a secret, a feature flag, a scheduled job, or a one-shot script, it is a node with a schema, not a line buried in code. See below.
 
@@ -75,7 +74,6 @@ The full reference, including every required field and a worked example, is `doc
     └── <feature-id>/
         ├── feature.toml
         ├── map.toml
-        ├── layout.toml
         ├── story.md
         ├── beats/
         │   └── 01-<slug>.md
@@ -165,6 +163,16 @@ optional = true
 A condition is never a node. It has no independent identity, and a box for it would double the count to say what a caption already says.
 
 `cardinality` is `one` or `many` for the target side. `optional` means the arrow may be absent, and it needs `cardinality`. When several edges collapse into one line between two boxes, the merged edge carries none of their attributes — there is no honest way to pick which of nine conditions survived.
+
+A condition has no identity of its own, so its evidence is the code that decides it. Point the edge at the function that holds the test:
+
+```toml
+[[edges.anchors]]
+path = "src/api/flows.rs"
+symbol = "function:commit_flow"
+```
+
+Write one when the reader of the condition would ask where. Point at the function that tests it, not at the module and not at the other end in general. An edge anchor is held to the same rules a node's anchor is: the path must exist inside the workspace and the symbol must be in the file. It changes nothing about the drawing; it is where the caption opens.
 
 ### 4b. `edges/<id>.md`
 
@@ -303,9 +311,9 @@ Imitate these. Do not invent a new structure.
 |---|---|---|
 | `anchor.built` | warning | The anchor says `planned = true` and the file exists. Drop the flag. |
 | `anchor.kind` | error | The kind before the colon is not one of `class`, `function`, `method`, `type`, `variable`, `constant`, `field`, `module`, `decl`. |
-| `anchor.missing` | error | A node with no `[[anchors]]` entry. Every node points at the code that makes it true. |
+| `anchor.missing` | error | A node with no `[[anchors]]` entry. Every node points at the code that makes it true. An edge anchor is optional, so this never fires for one. |
 | `anchor.outside` | error | The path resolves outside `code.roots`, so the window cannot open it. Open Sight on a folder that contains both. |
-| `anchor.path` | error | The path does not exist under `code.roots`. |
+| `anchor.path` | error | The path does not exist under `code.roots`. Checked for a node's anchor and for an edge's. |
 | `anchor.symbol` | warning | The file exists and the symbol is not in it. Rename the symbol, anchor the line, or set `planned = true`. |
 | `bundle.parse` | error | A file did not parse. The message carries the parser's line and column. |
 | `decision.chosen` | error | A closed decision names no `chosen` option. |
@@ -332,9 +340,6 @@ Imitate these. Do not invent a new structure.
 | `feature.story.unlinked` | error | A runtime or declared node in the map is not linked once from the feature story. |
 | `feature.untold` | warning | `--closure` only: a changed file that no node anchors. |
 | `job.runs` | error | `job.runs` names something that is not a node. |
-| `layout.extra` | error | `layout.toml` holds a position for a node that is not at this level. Warning on a node map. |
-| `layout.missing` | error | A drawn node has no position. |
-| `layout.parse` | error | `layout.toml` did not parse. |
 | `map.edge.floating` | error | An edge on a domain map touches no node in that map. |
 | `map.edge.kind` | error | An edge kind that is not in `[vocabulary] edge_kinds`. |
 | `map.edge.unknown` | error | An edge end is not a known node. |

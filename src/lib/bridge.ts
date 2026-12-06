@@ -62,6 +62,8 @@ export interface LevelRow {
 export interface SliceNode {
   id: string;
   title: string;
+  /** One sentence on what this part does, in its author's words. */
+  summary: string;
   kind: string;
   band: "runtime" | "code" | "service";
   state: "added" | "changed" | "removed" | "unchanged";
@@ -77,10 +79,7 @@ export interface SliceNode {
    * the flow never reaches it, and the view draws it apart.
    */
   distance: number | null;
-  /** The box this one sits inside. Empty when it starts the story. */
-  inside: string;
-  /** The relation that nested it there, e.g. `calls`. Empty for a start. */
-  via: string;
+
   /** This box is part of the feature being read. Others are dimmed, not hidden. */
   in_feature: boolean;
   x: number;
@@ -172,6 +171,8 @@ export interface EdgeDetail {
   cardinality: "one" | "many" | null;
   optional: boolean;
   declared_in: string;
+  /** The code that decides this relation, when the map names it. */
+  anchors: Anchor[];
 }
 
 export interface SessionInfo {
@@ -250,8 +251,6 @@ export interface SliceQuery {
   scope?: string | null;
   feature?: string | null;
   limit?: number;
-  /** `flow` nests by importance; `structure` nests by domain. */
-  layout?: "flow" | "structure";
   /** A node id to start the story from. Everything nests inside it. */
   from?: string | null;
   /**

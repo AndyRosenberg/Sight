@@ -32,6 +32,10 @@ impl Rect {
 pub struct SliceNode {
     pub id: String,
     pub title: String,
+    /// One sentence on what this part does, in the words its author used.
+    /// A picture of boxes labelled only with their names makes a reader open
+    /// each one to find out what it is for.
+    pub summary: String,
     pub kind: &'static str,
     pub band: &'static str,
     pub state: &'static str,
@@ -50,20 +54,10 @@ pub struct SliceNode {
     /// The primary anchor's path, or empty. A view that filters by folder
     /// needs this on the node; asking per box would be one request each.
     pub path: String,
-    /// How important this box is to the flow: zero is the outermost box, the
-    /// story itself, and each step in is a thing the flow needs. `None` means
-    /// the flow never reaches this box, and the view draws it apart.
+    /// How far the story travels to reach this box: zero is where it starts,
+    /// one is what that touches. `None` means the flow never reaches this
+    /// box, and the view draws it apart.
     pub distance: Option<u32>,
-    /// The box this box sits inside. Empty for the boxes that start the
-    /// story, and for the boxes the flow never reaches. Containment is the
-    /// claim the picture makes, so a view never has to infer it from
-    /// rectangles that happen to overlap.
-    pub inside: String,
-    /// The relation that brought this box inside the box that holds it.
-    /// Empty for the boxes that start the story. A nested picture has no
-    /// room for an arrow between a box and the box that holds it, so the
-    /// relation is written where the reader looks for it.
-    pub via: String,
     /// This box is part of the story the reader chose. False means the box
     /// belongs to another feature, and the view dims it rather than hiding
     /// it, because a story that removes the rest of the system teaches a
@@ -123,11 +117,6 @@ pub struct Request<'a> {
     pub limit: usize,
     /// Feature map, when the slice belongs to a feature. Gives states.
     pub map: Option<&'a MapGraph>,
-    /// Authored positions, which always win over the computed layout.
-    pub layout: Option<&'a crate::model::Layout>,
-    /// Which placement to compute. Flow is the default because a picture of
-    /// a program should show the path through it, not the filing system.
-    pub mode: crate::layout::Mode,
     /// Where the story starts. `None` lets the layout find the ends of the
     /// graph, which is the only answer available to a bundle with no walk.
     pub from: Option<&'a str>,
@@ -143,8 +132,6 @@ impl Default for Request<'_> {
             viewport: None,
             limit: 5_000,
             map: None,
-            layout: None,
-            mode: crate::layout::Mode::default(),
             from: None,
             direction: crate::layout::Direction::default(),
         }
@@ -184,7 +171,7 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
     // box is what the reader can see. So the start is the deepest drawn node
     // that contains the id asked for. A story works at every zoom instead of
     // dragging the reader into a level they did not ask for.
-    let origin = req.from.and_then(|id| {
+    let deepest = |id: &str| {
         coarse
             .nodes
             .iter()
@@ -194,101 +181,22 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
                 name == id || id.starts_with(&format!("{name}."))
             })
             .max_by_key(|&i| idx.name(i).len())
-    });
-    let placement =
-        crate::layout::place(idx, &coarse.nodes, &arcs, req.mode, origin, req.direction);
-    // Flow mode drops containers, so the nodes it placed are the nodes to
-    // draw. Structure mode draws everything it was given.
-    if req.mode == crate::layout::Mode::Flow {
-        let keep: std::collections::HashSet<u32> = placement.drawn.iter().copied().collect();
-        coarse.nodes.retain(|i| keep.contains(i));
-        coarse
-            .edges
-            .retain(|e| keep.contains(&e.src) && keep.contains(&e.dst));
-        coarse.internal.retain(|(i, _)| keep.contains(i));
-    }
-    let internal: std::collections::HashMap<u32, u32> = coarse.internal.iter().copied().collect();
-
-    // The relation that nested each box inside its parent. A nested picture
-    // has no room for an arrow between a box and the box that holds it, so
-    // the arrow becomes a word on the child.
-    let mut between: std::collections::HashMap<(u32, u32), usize> =
-        std::collections::HashMap::new();
-    for e in &coarse.edges {
-        let key = (e.src.min(e.dst), e.src.max(e.dst));
-        between.entry(key).or_insert(e.sample as usize);
-    }
-    let via: std::collections::HashMap<u32, String> = placement
-        .parent
-        .iter()
-        .map(|(&node, &parent)| {
-            let key = (node.min(parent), node.max(parent));
-            let kind = between
-                .get(&key)
-                .map(|&r| idx.edge_kind_name(idx.edges[r].kind).to_string())
-                .unwrap_or_default();
-            (node, kind)
-        })
-        .collect();
-
-    // Authored positions pin leaves. A container is always derived from its
-    // children, because a container's rectangle is a claim about what is
-    // inside it, and a hand-written box would be a claim that can go stale
-    // the moment a child moves.
-    let mut boxes = placement.boxes.clone();
-    if let Some(layout) = req.layout {
-        for authored in &layout.nodes {
-            let Some(i) = boxes
+    };
+    // A reading says where it starts twice. Once by pointing at a box, and
+    // once by the order it lists its parts in, because the author of a
+    // feature met them in an order and wrote that down. So a feature with no
+    // explicit origin still starts at the first part the reader is told
+    // about, and the story walks out from there instead of from whichever
+    // box happens to have no arrows in.
+    let start = req.from.map(str::to_string).or_else(|| {
+        req.map.and_then(|m| {
+            m.nodes
                 .iter()
-                .find(|(i, _)| idx.name(**i) == authored.id)
-                .map(|(i, _)| *i)
-            else {
-                continue;
-            };
-            let is_container = placement.children.contains_key(&i);
-            if is_container {
-                continue;
-            }
-            if let Some(area) = boxes.get_mut(&i) {
-                area.x = authored.x;
-                area.y = authored.y;
-            }
-        }
-    }
-
-    // Deepest first, so a parent measures children that are already final.
-    let mut containers: Vec<u32> = placement.children.keys().copied().collect();
-    containers.sort_by_key(|i| std::cmp::Reverse(idx.nodes[*i as usize].depth));
-    for container in containers {
-        let kids = &placement.children[&container];
-        let mut x0 = f32::MAX;
-        let mut y0 = f32::MAX;
-        let mut x1 = f32::MIN;
-        let mut y1 = f32::MIN;
-        for kid in kids {
-            if let Some(area) = boxes.get(kid) {
-                x0 = x0.min(area.x);
-                y0 = y0.min(area.y);
-                x1 = x1.max(area.right());
-                y1 = y1.max(area.bottom());
-            }
-        }
-        if x0 > x1 {
-            continue;
-        }
-        let title = crate::layout::TITLE_H;
-        let pad = crate::layout::PAD;
-        boxes.insert(
-            container,
-            crate::layout::Box2 {
-                x: x0 - pad,
-                y: y0 - title - pad,
-                w: (x1 - x0) + pad * 2.0,
-                h: (y1 - y0) + title + pad * 2.0,
-            },
-        );
-    }
-
+                .find(|n| !n.id.is_empty())
+                .map(|n| n.id.clone())
+        })
+    });
+    let origin = start.as_deref().and_then(deepest);
     // Which boxes the chosen feature touches. A feature names the nodes it
     // talks about, and a box is in the story when it is one of them or holds
     // one of them: at level one the story's nodes are inside domain boxes,
@@ -308,6 +216,27 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
         set
     });
 
+    let placement = crate::layout::place(
+        idx,
+        &coarse.nodes,
+        &arcs,
+        origin,
+        req.direction,
+        touched.as_ref(),
+    );
+    // A folder is not a step, so the nodes the layout placed are the nodes to
+    // draw. Dropping the rest here is what keeps the picture a story rather
+    // than a filing cabinet with arrows on it.
+    let keep: std::collections::HashSet<u32> = placement.drawn.iter().copied().collect();
+    coarse.nodes.retain(|i| keep.contains(i));
+    coarse
+        .edges
+        .retain(|e| keep.contains(&e.src) && keep.contains(&e.dst));
+    coarse.internal.retain(|(i, _)| keep.contains(i));
+    let internal: std::collections::HashMap<u32, u32> = coarse.internal.iter().copied().collect();
+
+    let boxes = placement.boxes.clone();
+
     let mut nodes = Vec::with_capacity(coarse.nodes.len());
     for &i in &coarse.nodes {
         let id = idx.name(i).to_string();
@@ -315,14 +244,14 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
         let area = boxes.get(&i).copied().unwrap_or_default();
         nodes.push(SliceNode {
             title: idx.title(i).to_string(),
+            summary: idx.summary(i).to_string(),
             kind: kind.as_str(),
             band: band_name(kind.band()),
             state: state_of(&id).as_str(),
             depth: idx.nodes[i as usize].depth,
-            children: placement
-                .children
-                .get(&i)
-                .map(|c| c.len() as u32)
+            children: idx
+                .children(i)
+                .map(|c| c.iter().filter(|c| coarse.nodes.contains(c)).count() as u32)
                 .unwrap_or(0),
             has_children: idx.children(i).is_some_and(|c| !c.is_empty()),
             internal: internal.get(&i).copied().unwrap_or(0),
@@ -334,12 +263,6 @@ pub fn build(idx: &Index, req: &Request<'_>) -> Slice {
             id,
             path: idx.path(i).to_string(),
             distance: placement.distance.get(&i).copied(),
-            inside: placement
-                .parent
-                .get(&i)
-                .map(|&p| idx.name(p).to_string())
-                .unwrap_or_default(),
-            via: via.get(&i).cloned().unwrap_or_default(),
         });
     }
 

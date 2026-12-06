@@ -31,7 +31,6 @@
   let error = $state<string | null>(null);
 
   let view = $state<View>("flow");
-  let layout = $state<"flow" | "structure">("flow");
   /** Width of the reading pane. Remembered, because a reader's preference
    *  about how much code they want to see does not change between visits. */
   let paneWidth = $state(440);
@@ -104,7 +103,6 @@
     node: selected,
     view,
     pane,
-    layout,
     edge: edgeKey,
     session: openSession,
     from,
@@ -132,7 +130,6 @@
       scope = start.scope;
       view = start.view;
       pane = start.pane;
-      layout = start.layout;
       from = start.from;
       direction = start.direction;
       feature = start.feature;
@@ -221,7 +218,6 @@
     scope = next.scope;
     view = next.view;
     pane = next.pane;
-    layout = next.layout;
     from = next.from;
     direction = next.direction;
     feature = next.feature;
@@ -260,7 +256,7 @@
   }
 
   async function reload() {
-    data = await api.slice({ level, feature: current?.id, scope, layout, from, direction });
+    data = await api.slice({ level, feature: current?.id, scope, from, direction });
   }
 
   /** The feature's own prose, which is what the pane says when nothing is
@@ -288,7 +284,6 @@
   $effect(() => {
     void level;
     void scope;
-    void layout;
     void from;
     void direction;
     void current;
@@ -354,8 +349,12 @@
    * A node has anchors; the first is its home. Clicking an anchor inside a
    * story overrides that for as long as the node stays selected, so a
    * second anchor opens without the first one being lost.
+   *
+   * An edge has anchors too, and for the same reason: the code that decides
+   * a branch is a place, and the Code tab should already be there when a
+   * reader clicks the condition that names it.
    */
-  const codeTarget = $derived(opened ?? detail?.anchors?.[0] ?? null);
+  const codeTarget = $derived(opened ?? detail?.anchors?.[0] ?? edge?.anchors?.[0] ?? null);
 
   async function loadFile(path: string, symbol: string | null, line: number | null) {
     file = await Buffer.open(path, symbol, line);
@@ -523,25 +522,6 @@
       {#if info && info.errors > 0}
         <span class="bad">{info.errors} errors</span>
       {/if}
-      {#if view === "flow"}
-        <div
-          class="tabs layout"
-          title="Nested by importance to what happens, or by the folders the code is filed in"
-        >
-          <button
-            data-on={layout === "flow"}
-            onclick={() => apply({ ...subject, layout: "flow" }, false)}
-          >
-            nested
-          </button>
-          <button
-            data-on={layout === "structure"}
-            onclick={() => apply({ ...subject, layout: "structure" }, false)}
-          >
-            folders
-          </button>
-        </div>
-      {/if}
       <div class="tabs">
         <button data-on={view === "flow"} onclick={() => apply({ ...subject, view: "flow" }, false)}>
           flow
@@ -621,7 +601,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
         <FilterBar {data} {match} onchange={(next) => (match = next)} />
         <div class="canvas">
           {#if view === "flow"}
-            <Flow {data} {selected} {match} {layout} onselect={select} ondrill={drill} onedge={selectEdge} />
+            <Flow {data} {selected} {match} onselect={select} ondrill={drill} onedge={selectEdge} />
           {:else if view === "dsm"}
             <Matrix {data} {selected} {match} onselect={select} ondrill={drill} />
           {:else}
@@ -680,7 +660,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
           <Session {session} />
         {:else if pane === "story" || !file}
           {#if edge}
-            <Edge {edge} onselect={select} />
+            <Edge {edge} onselect={select} onanchor={open} />
           {:else if detail}
             <Story {detail} {titles} onnavigate={navigate} onanchor={open} />
           {:else if featureDetail}
@@ -950,16 +930,6 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     background: var(--paper-raised);
     color: var(--ink);
     box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
-  }
-  .tabs.layout {
-    margin-right: 6px;
-    background: transparent;
-    border: 1px solid var(--line);
-  }
-  .tabs.layout button[data-on="true"] {
-    background: var(--paper-sunken);
-    box-shadow: none;
-    color: var(--ink);
   }
   .ptabs button:disabled {
     opacity: 0.4;

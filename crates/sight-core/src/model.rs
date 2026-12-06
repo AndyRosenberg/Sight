@@ -251,8 +251,6 @@ pub struct Node {
     /// A domain's durable map of its children. Feature maps live on Feature.
     #[serde(default)]
     pub map: Option<MapGraph>,
-    #[serde(default)]
-    pub layout: Layout,
 }
 
 impl Node {
@@ -312,7 +310,6 @@ pub struct Feature {
     pub status: String,
     pub dir: PathBuf,
     pub map: Option<MapGraph>,
-    pub layout: Layout,
     pub walk: Walk,
     pub has_story: bool,
     pub beats: Vec<String>,
@@ -387,6 +384,14 @@ pub struct Edge {
     pub cardinality: Option<String>,
     /// Whether the target may be absent, drawn as `0..1` rather than `1`.
     pub optional: Option<bool>,
+    /// The code that decides this relation, when the bundle names it.
+    ///
+    /// A condition is not a thing of its own — it is the branch a relation
+    /// takes — so its evidence is the `if`, `match`, or `guard` that chooses
+    /// the branch, not the two ends in general. That is a place in a file,
+    /// which is what an anchor is, so an edge carries anchors the same way a
+    /// node does. Usually one, sometimes two when both ends test something.
+    pub anchors: Vec<Anchor>,
 }
 
 /// The two ends a relation can have. Kept as a token rather than a number
@@ -412,22 +417,6 @@ impl Cardinality {
             Cardinality::Many => "many",
         }
     }
-}
-
-/// Positions are presentation only. Deleting a layout changes the picture
-/// and nothing else, so this is deliberately dumb.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Layout {
-    pub nodes: Vec<LayoutNode>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LayoutNode {
-    pub id: String,
-    pub x: f32,
-    pub y: f32,
-    pub w: Option<f32>,
-    pub h: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -36,11 +36,9 @@ A bundle is a `.sight/` directory. It contains only files:
 ├── nodes/<path>/node.toml
 ├── nodes/<path>/story.md
 ├── nodes/<domain>/map.toml
-├── nodes/<domain>/layout.toml
 └── features/<id>/
     ├── feature.toml
     ├── map.toml
-    ├── layout.toml
     ├── story.md
     ├── beats/*.md
     ├── views/*.toml

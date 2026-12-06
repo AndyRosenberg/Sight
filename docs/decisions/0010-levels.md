@@ -118,7 +118,7 @@ Confusing them is what produced the refusal rule. A filter that hides a domain c
 
 - `flow` and `outline` gain a `level` option; it defaults from the density budget.
 - The snapshot carries per-level coarsened graphs, or the edges to build them.
-- `layout.toml` positions a level; a container's position is its own, and children are laid out inside it.
+- A level's picture is computed from its own nodes; a container is not drawn around its children.
 - `docs/levels.md` is the reference.
 - The check warns when one level is far outside the budget and no coarser level exists, because that means the domain itself is too wide to read.
 - Every view test runs at 30, 300, and 5,000 nodes, and asserts that a picture is produced at each size.

@@ -23,3 +23,7 @@ state = "added"
 label = "the sum it prints"
 id = "asks-for-a-total"
 when = "When the person asks for the total"
+
+[[edges.anchors]]
+path = "ledger/cli.py"
+symbol = "function:main"

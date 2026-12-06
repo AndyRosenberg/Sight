@@ -4,7 +4,6 @@
 //! diagnostic, never a panic, and never a reason to refuse the whole
 //! workspace. One bad node should not hide the other thirty-three.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -199,20 +198,6 @@ fn load_nodes(bundle: &Path, failures: &mut Vec<ParseFailure>) -> Vec<Node> {
         }
     }
 
-    for entry in walkdir::WalkDir::new(&nodes_dir).min_depth(1).max_depth(6) {
-        let Ok(entry) = entry else { continue };
-        if entry.file_name() != "layout.toml" || !entry.file_type().is_file() {
-            continue;
-        }
-        let file = entry.path().to_path_buf();
-        let Some(dir) = file.parent() else { continue };
-        if let Ok(layout) = parse_layout(&file) {
-            if let Some(node) = out.iter_mut().find(|n| n.dir == rel(dir, bundle)) {
-                node.layout = layout;
-            }
-        }
-    }
-
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }
@@ -246,6 +231,34 @@ fn load_features(bundle: &Path, failures: &mut Vec<ParseFailure>) -> Vec<Feature
     out
 }
 
+/// An anchor as a bundle writes it, in a node or on an edge.
+///
+/// One struct for both because the format is one shape: a path, an optional
+/// name in it, and an optional promise that the code is not written yet.
+#[derive(Deserialize)]
+struct AnchorFile {
+    path: PathBuf,
+    #[serde(default)]
+    symbol: Option<String>,
+    #[serde(default)]
+    lines: Option<Vec<i64>>,
+    #[serde(default)]
+    planned: bool,
+}
+
+impl AnchorFile {
+    fn into_anchor(self) -> Anchor {
+        Anchor {
+            path: self.path,
+            symbol: self.symbol,
+            lines: self
+                .lines
+                .and_then(|v| (v.len() == 2).then(|| [v[0] as u32, v[1] as u32])),
+            planned: self.planned,
+        }
+    }
+}
+
 fn parse_node(file: &Path) -> Result<Node> {
     #[derive(Deserialize)]
     struct NodeFile {
@@ -261,17 +274,6 @@ fn parse_node(file: &Path) -> Result<Node> {
         #[serde(flatten)]
         facts: toml::Table,
     }
-    #[derive(Deserialize)]
-    struct AnchorFile {
-        path: PathBuf,
-        #[serde(default)]
-        symbol: Option<String>,
-        #[serde(default)]
-        lines: Option<Vec<i64>>,
-        #[serde(default)]
-        planned: bool,
-    }
-
     let text = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
     let parsed: NodeFile = toml::from_str(&text).with_context(|| file.display().to_string())?;
     let kind = NodeKind::parse(&parsed.kind)
@@ -286,17 +288,10 @@ fn parse_node(file: &Path) -> Result<Node> {
         facts.remove(shared);
     }
 
-    let anchors = parsed
+    let anchors: Vec<Anchor> = parsed
         .anchors
         .into_iter()
-        .map(|a| Anchor {
-            path: a.path,
-            symbol: a.symbol,
-            lines: a
-                .lines
-                .and_then(|v| (v.len() == 2).then(|| [v[0] as u32, v[1] as u32])),
-            planned: a.planned,
-        })
+        .map(AnchorFile::into_anchor)
         .collect();
 
     Ok(Node {
@@ -312,7 +307,6 @@ fn parse_node(file: &Path) -> Result<Node> {
         parent: None,
         has_story: false,
         map: None,
-        layout: Layout::default(),
     })
 }
 
@@ -339,13 +333,6 @@ fn parse_feature(file: &Path, dir: &Path) -> Result<Feature> {
     } else {
         None
     };
-    let layout_file = dir.join("layout.toml");
-    let layout = if layout_file.is_file() {
-        parse_layout(&layout_file).unwrap_or_default()
-    } else {
-        Layout::default()
-    };
-
     let beats = read_dir_stems(&dir.join("beats"));
     let views = load_views(&dir.join("views"));
     let decisions = load_decisions(&dir.join("decisions"));
@@ -358,7 +345,6 @@ fn parse_feature(file: &Path, dir: &Path) -> Result<Feature> {
         status: parsed.status,
         dir: dir.to_path_buf(),
         map,
-        layout,
         walk: parse_walk(parsed.walk.as_ref()),
         has_story: dir.join("story.md").is_file(),
         beats,
@@ -475,6 +461,9 @@ fn parse_map(file: &Path) -> Result<MapGraph> {
         cardinality: Option<String>,
         #[serde(default)]
         optional: Option<bool>,
+        /// The code that decides this relation. Same shape as a node's.
+        #[serde(default)]
+        anchors: Vec<AnchorFile>,
     }
 
     let text = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
@@ -511,6 +500,7 @@ fn parse_map(file: &Path) -> Result<MapGraph> {
                 when: e.when,
                 cardinality: e.cardinality,
                 optional: e.optional,
+                anchors: e.anchors.into_iter().map(AnchorFile::into_anchor).collect(),
             })
             .collect(),
     })
@@ -593,39 +583,6 @@ fn parse_session(file: &Path, dir: &Path) -> Result<Session> {
         dir: dir.to_path_buf(),
         story,
         beats,
-    })
-}
-
-fn parse_layout(file: &Path) -> Result<Layout> {
-    #[derive(Deserialize)]
-    struct LayoutToml {
-        #[serde(default)]
-        nodes: BTreeMap<String, PosToml>,
-    }
-    #[derive(Deserialize)]
-    struct PosToml {
-        x: f32,
-        y: f32,
-        #[serde(default)]
-        w: Option<f32>,
-        #[serde(default)]
-        h: Option<f32>,
-    }
-
-    let text = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
-    let parsed: LayoutToml = toml::from_str(&text).with_context(|| file.display().to_string())?;
-    Ok(Layout {
-        nodes: parsed
-            .nodes
-            .into_iter()
-            .map(|(id, p)| LayoutNode {
-                id,
-                x: p.x,
-                y: p.y,
-                w: p.w,
-                h: p.h,
-            })
-            .collect(),
     })
 }
 

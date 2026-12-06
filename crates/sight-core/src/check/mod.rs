@@ -7,8 +7,8 @@
 
 pub mod prose;
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use crate::model::*;
 
@@ -60,6 +60,7 @@ pub fn check(ws: &Workspace) -> Vec<Diagnostic> {
     walks(ws, &mut out);
     node_identity(ws, &mut out);
     anchors(ws, &mut out);
+    edge_anchors(ws, &mut out);
     facts(ws, &mut out);
     domain_maps(ws, &vocab, &mut out);
     features(ws, &vocab, &mut out);
@@ -173,11 +174,102 @@ fn node_identity(ws: &Workspace, out: &mut Vec<Diagnostic>) {
     }
 }
 
+/// One anchor's rules, for a node and for an edge.
+///
+/// A node's anchor says where the subject is; an edge's anchor says where the
+/// branch is decided. The rules are the same, so the code is the same: two
+/// copies of one rule drift, and the checker and the app are already the two
+/// places that must agree.
+fn anchor_rules(
+    anchors: &[Anchor],
+    file: &Path,
+    ws: &Workspace,
+    texts: &mut HashMap<PathBuf, Option<String>>,
+    out: &mut Vec<Diagnostic>,
+) {
+    for anchor in anchors {
+        if let Some((Some(kind), _)) = anchor.selector() {
+            if !SYMBOL_KINDS.contains(&kind) {
+                out.push(Diagnostic::error(
+                    "anchor.kind",
+                    Some(file.to_path_buf()),
+                    format!("anchor kind `{kind}` is not one of {SYMBOL_KINDS:?}"),
+                ));
+            }
+        }
+        // The app refuses to open anything outside the workspace, so a
+        // bundle that anchors outside it is green in the checker and
+        // blank in the window. The checker takes the app's side.
+        if crate::anchor::escapes(&anchor.path) {
+            out.push(Diagnostic::error(
+                "anchor.outside",
+                Some(file.to_path_buf()),
+                format!(
+                    "`{}` is outside the workspace, so the app cannot open it. Open Sight on a folder that contains both, and anchor from there.",
+                    anchor.path.display()
+                ),
+            ));
+            continue;
+        }
+
+        // A planned anchor is a promise. An unplanned missing one is a lie.
+        let exists = ws.repo.join(&anchor.path).exists();
+        if !anchor.planned && !exists {
+            out.push(Diagnostic::error(
+                "anchor.path",
+                Some(file.to_path_buf()),
+                format!("anchor path missing: {}", anchor.path.display()),
+            ));
+        }
+        // A path is half an anchor. The other half is a name, and a
+        // name that is not in the file is an anchor that lands nowhere —
+        // the reader clicks and the pane opens at line one, which looks
+        // like a bug in the app rather than a typo in the bundle.
+        if !anchor.planned && exists {
+            if let Some(symbol) = &anchor.symbol {
+                let (kind, _) = crate::anchor::split(symbol);
+                // `decl:` names a shape rather than a word, and its rule
+                // belongs to the format. Guessing here would contradict
+                // `docs/protocol.md`.
+                if kind != "decl" {
+                    let text = texts.entry(anchor.path.clone()).or_insert_with(|| {
+                        std::fs::read_to_string(ws.repo.join(&anchor.path)).ok()
+                    });
+                    if let Some(text) = text {
+                        if crate::anchor::find(text, symbol).is_none() {
+                            out.push(Diagnostic::warning(
+                                "anchor.symbol",
+                                Some(file.to_path_buf()),
+                                format!(
+                                    "no `{symbol}` in `{}`. Rename the symbol, point the anchor at the line, or set planned = true.",
+                                    anchor.path.display()
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // The other half of the same promise: a plan the code has since
+        // overtaken. Warning rather than error, because the file may
+        // exist for an unrelated reason, but it is worth a look — a
+        // planned anchor that resolves is a node whose story is now
+        // describing something real.
+        if anchor.planned && exists {
+            out.push(Diagnostic::warning(
+                "anchor.built",
+                Some(file.to_path_buf()),
+                format!("{} exists; drop `planned = true`", anchor.path.display()),
+            ));
+        }
+    }
+}
+
 fn anchors(ws: &Workspace, out: &mut Vec<Diagnostic>) {
     // One read per file: a module can carry six anchors and the file does
     // not change while we are looking at it.
-    let mut texts: std::collections::HashMap<std::path::PathBuf, Option<String>> =
-        std::collections::HashMap::new();
+    let mut texts: HashMap<PathBuf, Option<String>> = HashMap::new();
 
     for node in &ws.nodes {
         let file = ws.root.join(&node.dir).join("node.toml");
@@ -191,86 +283,30 @@ fn anchors(ws: &Workspace, out: &mut Vec<Diagnostic>) {
                 format!("`{}` has no anchor", node.id),
             ));
         }
-        for anchor in &node.anchors {
-            if let Some((Some(kind), _)) = anchor.selector() {
-                if !SYMBOL_KINDS.contains(&kind) {
-                    out.push(Diagnostic::error(
-                        "anchor.kind",
-                        Some(file.clone()),
-                        format!("anchor kind `{kind}` is not one of {SYMBOL_KINDS:?}"),
-                    ));
-                }
-            }
-            // The app refuses to open anything outside the workspace, so a
-            // bundle that anchors outside it is green in the checker and
-            // blank in the window. The checker takes the app's side.
-            if crate::anchor::escapes(&anchor.path) {
-                out.push(Diagnostic::error(
-                    "anchor.outside",
-                    Some(file.clone()),
-                    format!(
-                        "`{}` is outside the workspace, so the app cannot open it. Open Sight on a folder that contains both, and anchor from there.",
-                        anchor.path.display()
-                    ),
-                ));
-                continue;
-            }
+        anchor_rules(&node.anchors, &file, ws, &mut texts, out);
+    }
+}
 
-            // A planned anchor is a promise. An unplanned missing one is a lie.
-            let exists = ws.repo.join(&anchor.path).exists();
-            if !anchor.planned && !exists {
-                out.push(Diagnostic::error(
-                    "anchor.path",
-                    Some(file.clone()),
-                    format!("anchor path missing: {}", anchor.path.display()),
-                ));
-            }
-            // A path is half an anchor. The other half is a name, and a
-            // name that is not in the file is an anchor that lands nowhere —
-            // the reader clicks and the pane opens at line one, which looks
-            // like a bug in the app rather than a typo in the bundle.
-            if !anchor.planned && exists {
-                if let Some(symbol) = &anchor.symbol {
-                    let (kind, _) = crate::anchor::split(symbol);
-                    // `decl:` names a shape rather than a word, and its rule
-                    // belongs to the format. Guessing here would contradict
-                    // `docs/protocol.md`.
-                    if kind != "decl" {
-                        let text = texts.entry(anchor.path.clone()).or_insert_with(|| {
-                            std::fs::read_to_string(ws.repo.join(&anchor.path)).ok()
-                        });
-                        if let Some(text) = text {
-                            if crate::anchor::find(text, symbol).is_none() {
-                                out.push(Diagnostic::warning(
-                                    "anchor.symbol",
-                                    Some(file.clone()),
-                                    format!(
-                                        "no `{symbol}` in `{}`. Rename the symbol, point the anchor at the line, or set planned = true.",
-                                        anchor.path.display()
-                                    ),
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
-
-            // The other half of the same promise: a plan the code has since
-            // overtaken. Warning rather than error, because the file may
-            // exist for an unrelated reason, but it is worth a look — a
-            // planned anchor that resolves is a node whose story is now
-            // describing something real.
-            if anchor.planned && exists {
-                out.push(Diagnostic::warning(
-                    "anchor.built",
-                    Some(file.clone()),
-                    format!(
-                        "{} exists; drop `planned = true` on {}",
-                        anchor.path.display(),
-                        node.id
-                    ),
-                ));
-            }
+/// A condition's evidence is the code that decides it.
+///
+/// An edge anchor is optional — plenty of relations have no branch of their
+/// own — but when a bundle names one, it is held to the same rules a node's
+/// anchor is. Walking every map in one place, rather than inside the domain
+/// walk and the feature walk, is what keeps those two from disagreeing.
+fn edge_anchors(ws: &Workspace, out: &mut Vec<Diagnostic>) {
+    let mut texts: HashMap<PathBuf, Option<String>> = HashMap::new();
+    for node in &ws.nodes {
+        let Some(map) = &node.map else { continue };
+        let file = ws.root.join(&node.dir).join("map.toml");
+        for edge in &map.edges {
+            anchor_rules(&edge.anchors, &file, ws, &mut texts, out);
+        }
+    }
+    for feature in &ws.features {
+        let Some(map) = &feature.map else { continue };
+        let file = ws.root.join(&feature.dir).join("map.toml");
+        for edge in &map.edges {
+            anchor_rules(&edge.anchors, &file, ws, &mut texts, out);
         }
     }
 }
@@ -383,8 +419,6 @@ fn domain_maps(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>)
             }
             edge_attributes(edge, &file, out);
         }
-
-        layout_coverage(&dir.join("layout.toml"), &ids, true, out);
     }
 }
 
@@ -459,8 +493,6 @@ fn features(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>) {
                 }
                 edge_attributes(edge, &mfile, out);
             }
-
-            layout_coverage(&dir.join("layout.toml"), &map_ids, false, out);
         }
 
         let story = dir.join("story.md");
@@ -659,51 +691,6 @@ fn edge_attributes(edge: &crate::model::Edge, file: &Path, out: &mut Vec<Diagnos
                 edge.from, edge.to
             ),
         ));
-    }
-}
-
-fn layout_coverage(file: &Path, ids: &HashSet<&str>, node_map: bool, out: &mut Vec<Diagnostic>) {
-    if !file.exists() {
-        return;
-    }
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return;
-    };
-    let Ok(table) = toml::from_str::<toml::Table>(&text) else {
-        out.push(Diagnostic::error(
-            "layout.parse",
-            Some(file.to_path_buf()),
-            "layout did not parse",
-        ));
-        return;
-    };
-    let positions: HashSet<&str> = table
-        .get("nodes")
-        .and_then(|v| v.as_table())
-        .map(|t| t.keys().map(String::as_str).collect())
-        .unwrap_or_default();
-
-    // A map with a layout must place every member: a half-placed picture
-    // is a picture where the reader cannot tell what moved.
-    for missing in ids.iter().filter(|id| !positions.contains(*id)) {
-        out.push(Diagnostic::error(
-            "layout.missing",
-            Some(file.to_path_buf()),
-            format!("no position for `{missing}`"),
-        ));
-    }
-    for extra in positions.iter().filter(|id| !ids.contains(*id)) {
-        let severity = if node_map {
-            Severity::Warning
-        } else {
-            Severity::Error
-        };
-        out.push(Diagnostic {
-            severity,
-            code: "layout.extra",
-            file: Some(file.to_path_buf()),
-            message: format!("position for unknown `{extra}`"),
-        });
     }
 }
 

@@ -2,6 +2,56 @@
 
 The version follows the format, not the app. See [docs/release.md](docs/release.md).
 
+## 0.2.5
+
+The format is the same. The picture is not.
+
+**The flow is a flowchart.** Rows are steps, an arrow is a relation, and nothing
+is drawn inside anything. A box's row is its hop distance from the start,
+counted forward only, so the start is always the top row and a caller of the
+start is never drawn above it. A row is ordered by what points at it, then
+clustered by domain for colour. A band between two rows is as tall as the wires
+that cross it, one lane each, so space is counted instead of guessed. A stage
+wider than the pane is split into lines that sit closer together than two
+stages do, because they are one stage.
+
+**There is one view.** The folder view, `layout.toml`, the `layout` query
+parameter, and the toggle are gone. A folder whose children are drawn is the
+filing system, not a step, so it is not drawn. Where a box goes is computed from
+the map on every read, so two opinions about one picture cannot drift.
+
+**A wire never crosses a box.** Routes are orthogonal and travel only through
+empty bands: same row goes under, one row down crosses the band, anything else
+goes round an outside track and re-enters through the band above its target. A
+caption sits on its own wire's lane and is dropped rather than placed where it
+would cover something.
+
+**A box says what it does, and an arrow says what it is.** Every card carries the
+node's summary sentence, wrapped by the browser rather than counted by hand.
+Every wire carries its relation, written on the line in darker ink when there is
+prose behind the word. The red story dots are gone: a page of dots is a page of
+confetti.
+
+**The verb waits to be asked for.** Twelve verbs on twelve wires is a page of
+words competing with the boxes, and a reader who wants the shape does not need
+them. A verb appears when the reader hovers its wire or either box it joins, in
+place, because the room for it was measured whether or not it is drawn. A wire
+that goes straight down has no run to write along, so its verb sits beside it on
+its own lane, and the second verb down one column takes the other side.
+
+**A condition is a gate on the wire.** The bead sits where the wire leaves its
+box and the sentence sits further along the same wire, so the wire is the
+thread. Only the arrows inside the story being read carry conditions.
+
+**An edge can name the code that decides it.** `[[edges.anchors]]` points at the
+function that tests a condition, held to the same rules as a node's anchor. The
+checker and the code pane share one resolver, and it skips comment lines,
+because a comment names things and declares nothing.
+
+**`sight check` names no code it cannot emit.** The three `layout.*` codes went
+with the layout file, and the contract test caught the document before the
+release did.
+
 ## 0.2.0
 
 The format is the same; the promise to an agent is bigger.

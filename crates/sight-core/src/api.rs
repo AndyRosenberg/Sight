@@ -105,6 +105,28 @@ pub struct AnchorRef {
     pub line: Option<u32>,
 }
 
+/// An anchor as the pane needs it: where the file is, and the line the
+/// symbol is on, found by the rule the checker uses.
+///
+/// One function for nodes and for edges, because a condition that opens at
+/// line one is the same bug as a module that does.
+fn anchor_ref(ws: &Workspace, a: &crate::model::Anchor) -> AnchorRef {
+    AnchorRef {
+        path: a.path.display().to_string(),
+        line: a
+            .symbol
+            .as_deref()
+            .filter(|_| !a.planned)
+            .and_then(|symbol| {
+                let text = std::fs::read_to_string(ws.repo.join(&a.path)).ok()?;
+                crate::anchor::find(&text, symbol)
+            }),
+        symbol: a.symbol.clone(),
+        planned: a.planned,
+        lines: a.lines,
+    }
+}
+
 /// One connection, with whatever the map said about it.
 ///
 /// Edges are asked for one at a time rather than carried on the slice,
@@ -126,6 +148,8 @@ pub struct EdgeDetail {
     pub optional: bool,
     /// The map that declared it, so the reader can go and edit the file.
     pub declared_in: String,
+    /// The code that decides this relation, when the bundle names it.
+    pub anchors: Vec<AnchorRef>,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,8 +191,6 @@ pub struct SliceQuery {
     pub scope: Option<String>,
     pub feature: Option<String>,
     pub limit: Option<usize>,
-    /// `flow` (default) or `structure`.
-    pub layout: Option<String>,
     /// A node id to start the story from. Everything else nests inside it
     /// by importance.
     pub from: Option<String>,
@@ -210,6 +232,7 @@ pub fn edge(repo: &Path, from: &str, to: &str, kind: &str) -> Result<Option<Edge
                     cardinality: e.cardinality.clone(),
                     optional: e.optional.unwrap_or(false),
                     declared_in: ws.root.join(dir).join("map.toml").display().to_string(),
+                    anchors: e.anchors.iter().map(|a| anchor_ref(&ws, a)).collect(),
                 }));
             }
         }
@@ -479,12 +502,6 @@ pub fn slice(repo: &Path, query: SliceQuery) -> Result<Slice> {
         scope: query.scope.as_deref(),
         limit: query.limit.unwrap_or(5_000),
         map: feature.and_then(|f| f.map.as_ref()),
-        layout: feature.map(|f| &f.layout),
-        mode: query
-            .layout
-            .as_deref()
-            .and_then(crate::layout::Mode::parse)
-            .unwrap_or_default(),
         from: start.as_deref(),
         direction,
         ..Request::default()
@@ -560,24 +577,7 @@ pub fn node(repo: &Path, id: &str) -> Result<NodeDetail> {
         depth: node.depth,
         story,
         children,
-        anchors: node
-            .anchors
-            .iter()
-            .map(|a| AnchorRef {
-                path: a.path.display().to_string(),
-                line: a
-                    .symbol
-                    .as_deref()
-                    .filter(|_| !a.planned)
-                    .and_then(|symbol| {
-                        let text = std::fs::read_to_string(ws.repo.join(&a.path)).ok()?;
-                        crate::anchor::find(&text, symbol)
-                    }),
-                symbol: a.symbol.clone(),
-                planned: a.planned,
-                lines: a.lines,
-            })
-            .collect(),
+        anchors: node.anchors.iter().map(|a| anchor_ref(&ws, a)).collect(),
     })
 }
 

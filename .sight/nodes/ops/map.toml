@@ -22,3 +22,8 @@ id = "tag-guard"
 label = "runs the checker before it publishes"
 when = "When a tag named v* is pushed"
 state = "added"
+
+[[edges.anchors]]
+path = ".github/workflows/release.yml"
+symbol = "decl:on"
+
