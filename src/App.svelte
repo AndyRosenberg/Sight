@@ -61,6 +61,8 @@
    *  which is the reading a bundle opens on. */
   let feature = $state<string | null>(null);
   let featureDetail = $state<FeatureDetail | null>(null);
+  /** True for a moment after live events landed, so the map can say it moved. */
+  let touched = $state(false);
 
   /** The pane can be wide, but never wider than the window can pay for. */
   function setPaneWidth(next: number) {
@@ -446,6 +448,86 @@
 
   addEventListener("popstate", restore);
 
+  /**
+   * Everything on screen, read again.
+   *
+   * This is the whole of what a live event does. It is deliberately the same
+   * calls a click makes, because an event is a reason to look, not a second
+   * way to know: if the file did not actually change, this re-reads the same
+   * bytes and nothing moves.
+   */
+  async function refresh() {
+    if (!info) return;
+    try {
+      info = await api.workspace();
+      rows = await api.levels();
+      await reload();
+      if (selected) await read(selected);
+      if (edgeKey) await readEdge(edgeKey, false);
+      if (current) await readFeature(current.id);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /**
+   * A burst becomes one read.
+   *
+   * An agent writes a node, its story, and an anchor in three files within a
+   * few milliseconds; three reads of the same workspace would be three times
+   * the work for one picture. The timer is not a poll — it never fires on its
+   * own, it only waits for a burst to finish arriving.
+   */
+  let pending: ReturnType<typeof setTimeout> | null = null;
+  let running = false;
+  async function settle(flash = true) {
+    pending = null;
+    if (running) {
+      pending = setTimeout(() => settle(flash), 120);
+      return;
+    }
+    running = true;
+    try {
+      await refresh();
+    } finally {
+      running = false;
+    }
+    if (!flash) return;
+    touched = true;
+    setTimeout(() => (touched = false), 900);
+  }
+
+  /**
+   * Ask for a read soon, and do not ask twice.
+   *
+   * A burst of writes is one read. This is not a poll: the timer never fires
+   * on its own, it only waits for the burst to finish arriving.
+   */
+  function soon(flash = true) {
+    if (pending) clearTimeout(pending);
+    pending = setTimeout(() => settle(flash), 140);
+  }
+
+  let stopLive: (() => void) | null = null;
+  api.onLive(() => soon()).then((stop) => (stopLive = stop));
+
+  // The socket belongs to the window, so it closes with it.
+  $effect(() => () => stopLive?.());
+
+  /**
+   * Coming back to the window is a reason to look.
+   *
+   * A line can be missed — a socket that was not yet bound, a burst that
+   * arrived while the webview was busy — and a reader who returns to a stale
+   * picture has no way to tell it is stale. Focus is the honest moment to
+   * read again: the human is here, and nothing is on a timer.
+   */
+  $effect(() => {
+    const look = () => soon(false);
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  });
+
   boot();
 </script>
 
@@ -599,7 +681,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     <main>
       <section class="left">
         <FilterBar {data} {match} onchange={(next) => (match = next)} />
-        <div class="canvas">
+        <div class="canvas" class:touched>
           {#if view === "flow"}
             <Flow {data} {selected} {match} onselect={select} ondrill={drill} onedge={selectEdge} />
           {:else if view === "dsm"}
@@ -954,6 +1036,34 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     flex: 1;
     min-height: 0;
     min-width: 0;
+    position: relative;
+  }
+
+  /* The map just re-read the workspace. A hairline that fades says so
+     without moving anything: an event is not a place, and a picture that
+     jumped to announce itself would cost the reader their bearings. */
+  .canvas.touched::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: live 900ms ease-out;
+    pointer-events: none;
+  }
+
+  @keyframes live {
+    from {
+      opacity: 0;
+      transform: scaleX(0.3);
+    }
+    20% {
+      opacity: 0.9;
+      transform: scaleX(1);
+    }
+    to {
+      opacity: 0;
+    }
   }
 
   .dragging {

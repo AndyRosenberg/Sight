@@ -8,6 +8,7 @@ pub mod index;
 pub mod install;
 pub mod layout;
 pub mod level;
+pub mod live;
 pub mod load;
 pub mod model;
 pub mod slice;

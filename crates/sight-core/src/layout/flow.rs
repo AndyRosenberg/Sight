@@ -112,7 +112,36 @@ pub fn place(
     }
 
     let roots = pick_roots(&out, &into, start.and_then(|s| slot.get(&s).copied()));
-    let depth = layers(&out, &roots, n);
+    let mut depth = layers(&out, &roots, n);
+    // With no story chosen, the flow is the whole system. A group that talks
+    // only to itself is not off the path — it is another path — so it seeds
+    // itself and the walk continues. Without this, opening a domain whose
+    // parts happen not to point at each other in one line draws half of them
+    // pale, as if they were not part of what the reader opened.
+    //
+    // A chosen story keeps its islands apart: there "not on this path" is a
+    // fact about the story rather than a gap in the picture.
+    if start.is_none() {
+        while depth.iter().any(|d| d.is_none()) {
+            let mut seeds: Vec<usize> = (0..n)
+                .filter(|&s| depth[s].is_none() && into[s].is_empty())
+                .collect();
+            if seeds.is_empty() {
+                // A cycle with no way in has no root, so the first unvisited
+                // box is as good a start as any — the rule `pick_roots` uses.
+                seeds.extend((0..n).find(|&s| depth[s].is_none()));
+            }
+            if seeds.is_empty() {
+                break;
+            }
+            let fresh = layers(&out, &seeds, n);
+            for s in 0..n {
+                if depth[s].is_none() {
+                    depth[s] = fresh[s];
+                }
+            }
+        }
+    }
 
     // A row is a hop forward from where the story starts, and the start is
     // always the top row. Nothing is drawn above it: a box that points *at*

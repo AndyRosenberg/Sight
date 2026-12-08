@@ -38,6 +38,9 @@ fn main() {
         "view" => 1,
         "new" => 2,
         "session" => 2,
+        // `sight emit <type> [path]`: the type is the first positional, so
+        // the path is the second.
+        "emit" => 1,
         _ => 0,
     };
     // `sight show <id>` reads its argument as a name, not as a folder: the
@@ -56,6 +59,16 @@ fn main() {
         }
         id = words.first().map(|w| (*w).clone());
         root.unwrap_or_else(|| PathBuf::from("."))
+    } else if args[0] == "emit" {
+        // `emit` is the one verb whose `--path` is not the bundle: it names
+        // the file that changed, which is the whole point of the event. The
+        // bundle is the positional, because every other verb puts it there
+        // too and a doorbell should not need a different habit.
+        flags
+            .positional
+            .get(1)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
     } else {
         flags
             .path
@@ -77,6 +90,7 @@ fn main() {
         "brief" => brief(&root, flags.feature.clone()),
         "new" => new(&root, &flags),
         "session" => session(&root, &flags),
+        "emit" => emit(&root, &flags),
         "spec" => spec(),
         other => {
             eprintln!("unknown command `{other}`\n");
@@ -113,11 +127,12 @@ fn help() {
   sight session show [id]         the story of how it went
   sight session diff [id]         files changed since the session began
   sight spec                      the agent contract, as an agent reads it
+  sight emit <type> --subject S   tell a running window what changed
   sight --version                 which build this is
 
 Flags: --level N  --feature ID  --kind KIND  --limit N  --port N  --json  --print  --path PATH
        --actor NAME  --title TEXT  --closure  --strict  --from ID|entry|root
-       --direction top_down|bottom_up
+       --direction top_down|bottom_up  --subject ID
 
   --from      a node id, or `entry`/`root` for the two ends a walk declares
   --direction which end of the story the flow starts from; top_down by default
@@ -165,6 +180,36 @@ fn app(root: PathBuf) -> Result<()> {
 ///
 /// The whole primitive is four verbs over one folder, because the thing it
 /// has to be is cheap enough that an agent starts one without being asked.
+/// Tell a running window that something changed.
+///
+/// This is the whole of the writer's job: connect, write one line, leave.
+/// Nothing is listening is not an error — the human not having the window
+/// open is a normal state, and a script that emits must not fail because of
+/// it. The files are the truth; this is a doorbell.
+fn emit(root: &Path, flags: &Flags) -> Result<()> {
+    let kind = flags
+        .positional
+        .first()
+        .context("usage: sight emit <type> --subject ID [path]")?;
+    let subject = flags
+        .subject
+        .clone()
+        .context("usage: sight emit <type> --subject ID [path]")?;
+    let payload = match flags.path.clone() {
+        Some(path) => serde_json::json!({ "path": path.to_string_lossy() }),
+        None => serde_json::Value::Null,
+    };
+    // Whether anyone heard it is worth a word on stderr only when the caller
+    // asked for a report; silence is the right answer for a doorbell.
+    if !sight_core::live::emit(root, kind, &subject, payload)? && flags.print {
+        eprintln!(
+            "nobody is listening at {}",
+            sight_core::live::socket_path(root).display()
+        );
+    }
+    Ok(())
+}
+
 fn session(root: &Path, flags: &Flags) -> Result<()> {
     let verb = flags
         .positional
@@ -605,6 +650,8 @@ struct Flags {
     /// Which end of the story to read from: `top_down` (default) or
     /// `bottom_up`.
     direction: Option<String>,
+    /// What an event is about, e.g. `node:editor.buffer`.
+    subject: Option<String>,
     positional: Vec<String>,
 }
 
@@ -648,6 +695,7 @@ impl Flags {
                 "--title" => f.title = value(),
                 "--from" => f.from = value(),
                 "--direction" => f.direction = value(),
+                "--subject" => f.subject = value(),
                 _ if !arg.starts_with("--") => f.positional.push(arg.to_string()),
                 // A flag nobody reads is worse than a flag that fails: it
                 // looks like it did something. `sight check --strict` was

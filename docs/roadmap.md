@@ -14,7 +14,7 @@ Measured against the phases below, not against ambition.
 | 1 — Format and validator | **mostly** | Loader, index, validator, prose lint, budgets, `check`, `levels`, `view`, `nodes`, `show`, `brief`, `new feature`, `init`, `install`, fixture tests | `resolve`, `symbols`, `index --json`, git diff and coverage, golden diagnostics |
 | 2 — Vertical slice | **partly** | Tauri window, folder picker, onboarding, slice rendering, `flow`, `outline`, story pane, source pane with anchor scroll, breadcrumbs and history | Editable buffer, tabs, file tree, Lezer highlighting, feature picker, conflict-safe save |
 | 3 — Visual layer and coverage | **partly** | Levels, density budget, `flow` and `dsm` and `outline`, layout in Rust, authored leaf positions | Renderer switch above 2,000 elements, diff overlay, coverage panel, diagnostics panel, `matrix` and `timeline` for the runtime kinds, command palette |
-| 4 — Live mode | not started | The protocol in `docs/live.md` | The socket, `sight emit`, the status strip, decision files, visual update on write |
+| 4 — Live mode | **partly** | The socket, `sight emit`, and a window that refetches on an event | The status strip, decision files answered in the app |
 | 5 — Multi-window | not started | `?subject=` in the URL is already how a window states its subject | Window creation, dedupe, geometry, restore |
 | 6 — Language depth | not started | The anchor grammar and the kind list | tree-sitter, LSP, formatters |
 | 7 — Authoring and compose | not started | `sight brief` on stdout | In-app editing with live lint, the compose runner |
@@ -26,15 +26,14 @@ The binary has thirteen verbs. The design documents name a few more, and a reade
 
 | Verb | State |
 |---|---|
-| `check`, `levels`, `view`, `nodes`, `show`, `brief`, `new`, `session`, `spec`, `init`, `install`, `serve`, `app` | built |
-| `emit` | phase 4 — the live socket |
+| `check`, `levels`, `view`, `nodes`, `show`, `brief`, `new`, `session`, `spec`, `init`, `install`, `serve`, `app`, `emit` | built |
 | `resolve`, `symbols` | phase 6 — the language layer |
 | `index` | phase 1 — a snapshot for tooling |
 | `select` | phase 3 — selectors bound the brief |
 | `migrate` | after 1.0 — the format has not moved yet |
 | `watch` | removed by [ADR 0007](decisions/0007-event-transport.md); the name survives only in that decision's history |
 
-The vertical slice is real: `sight check` passes on this repository, the app draws all 48 nodes of it, and every box you can click has a story and an anchor. What is not real yet is editing, live mode, and the language layer — the three things that make it an editor rather than a reader.
+The vertical slice is real: `sight check` passes on this repository, the app draws all 57 nodes of it, and every box you can click has a story and an anchor. Editing and live mode are real too. What is not real yet is the language layer — the thing that lets the anchor grammar find a symbol in any of the fifteen languages without a person checking the line — and the decision half of live mode, where a blocking question reaches a human and an answer comes back.
 
 ## Phase 0 — Spec and skeleton
 

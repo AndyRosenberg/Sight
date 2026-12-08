@@ -2,6 +2,50 @@
 
 The version follows the format, not the app. See [docs/release.md](docs/release.md).
 
+## 0.3.0
+
+The format is the same. The window has a camera, and it has ears.
+
+**The view goes where you clicked.** Opening a domain used to draw its children
+in the bottom-left of an empty pane, because the frame was measured around wire
+corridors that run outside the boxes: five boxes in a corner of a frame that was
+mostly lane. The frame is the boxes now, and a wire contributes only the part of
+itself that lies near them, so a drill lands on what was opened, centred, with
+every box on the path lit.
+
+**A selection is a place.** Clicking a box, following a link out of a story, or
+landing on a filter hit pans the view to that box when the frame does not
+already hold it. The zoom does not change: a picture that re-scales under a
+click loses the place the reader was keeping. A reveal clamps against the frame
+*and* the box, because clamping to the frame alone re-centres the frame and
+leaves the box off screen — the exact case a reveal exists for.
+
+**A change of place moves rather than teleports.** A 240 ms eased tween, so the
+eye can follow which box became which region. Any wheel or drag cancels it: the
+reader's hand outranks the animation. A camera already on its way to a place is
+not restarted for the same numbers, which matters because measuring a caption
+moves a wire, and a wire that moves asks for the frame again a frame later.
+
+**The agent can speak.** `sight emit <type> --subject <id> [--path <file>]`
+writes one line of JSON to a local socket, and an open window re-reads what it
+is showing. The direction is the one LSP uses for its socket transport and
+`emacsclient` has used for decades: the long-lived reader binds, the short-lived
+writer connects, writes, and leaves. Nothing is listening is exit 0, because the
+human not having the window open is not an error.
+
+**Files are the truth; events are notifications.** The window never trusts a
+payload. An event is a reason to look, so the answer is the same calls a click
+makes — if the file did not change, the same bytes come back and nothing moves.
+A burst becomes one read, on a trailing edge of 140 ms, because an agent writes a
+node, its story, and an anchor within a few milliseconds and three reads of one
+workspace for one picture is three times the work. There is no watcher and no
+timer: a dropped line costs a stale picture, never a wrong one.
+
+**One name, two languages.** The channel is a string in Rust and a string in
+TypeScript, and neither can import the other, so a test reads both files and
+compares them. A listener on a name nobody emits is silent, which is exactly the
+bug nobody would find by using the app.
+
 ## 0.2.5
 
 The format is the same. The picture is not.

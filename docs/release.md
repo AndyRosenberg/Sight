@@ -47,7 +47,7 @@ The bar is that the drawing can be trusted when it is inconvenient.
 
 ## What is explicitly not in 1.0
 
-Live mode over a socket, the timeline view, and LSP-backed intelligence are post-1.0. A 1.0 that reads a bundle correctly and refuses to lie is worth more than a 1.0 that guesses.
+The timeline view and LSP-backed intelligence are post-1.0. A 1.0 that reads a bundle correctly and refuses to lie is worth more than a 1.0 that guesses.
 
 Editing is in 1.0, because reading a story and being unable to fix the code it describes is the moment the tool stops being an editor. The editor writes one file at a time and refuses a stale write; it does not refactor, rename across files, or run a formatter. Those need a project graph the app does not have yet.
 
@@ -58,5 +58,7 @@ Editing is in 1.0, because reading a story and being unable to fix the code it d
 A patch release may add an optional key or an optional file. `v0.1.1` added `[walk]` to `workspace.toml` and `feature.toml`, and taught the loader to read the `started_unix` that the app had been writing all along. Both are additive: a bundle written for 0.1.0 opens in 0.1.1 unchanged, and one written for 0.1.1 opens in 0.1.0 with a warning naming the key the older version does not read. `schema` stays at 1, because nothing that was valid became invalid.
 
 `v0.1.2` added no key and no file at all. A feature's map was always the list of parts its story is about; the app only now reads it as that, so an old bundle gains the reading without an edit.
+
+`v0.3.0` added no key and no file that a bundle must carry. A socket appears in `.sight/run/` while a window is open, and it is not part of the bundle: `sight check` does not read that folder and `.gitignore` already ignores `*.sock`. A bundle written for 0.1.0 opens in 0.3.0 unchanged; what changed is that a window can now hear about an edit instead of being reopened, which is a fact about the app and not about the format.
 
 `v0.2.0` changed no key and no file either. The flow stopped being a ranking and became a nesting; `0.2.5` flattened that nesting into a flowchart, and the walk learned a direction in between. None of it is a fact about a bundle: the layout is a reading, and 0.2.5 reads the same facts as a flowchart. A bundle written for 0.1.0 opens in 0.2.0 and draws differently, because the layout is a reading of the same facts, not a fact itself. What did change is what an agent is promised: the spec now names every rule the checker enforces, in both directions, and there is a bundle to copy that is not this repository.

@@ -27,6 +27,8 @@ The envelope is the same everywhere. The transport is a detail of the reader.
 }
 ```
 
+`seq` belongs to the reader, not the writer. A writer is one shot: it connects, sends one line, and leaves, so a number it put on the line would always be one. The reader counts what it has heard, and a gap is the one thing the number is for — it says a line went missing, which is worth knowing and is never worth acting on beyond reading the files again.
+
 **Spawned.** When the app starts the agent, it owns the child's stdin and stdout and reads newline-delimited JSON from them. No socket, no discovery, no orphan: the agent cannot outlive the window. This is the default, and it is the smallest system that works.
 
 **Attached.** When the agent is already running in a terminal, the app listens on a local socket at `.sight/run/<workspace-hash>.sock` and the agent's tool calls write to it:
@@ -36,6 +38,10 @@ sight emit node.changed --subject node:editor.buffer --path .sight/nodes/editor/
 ```
 
 `sight emit` is a one-shot command. It connects, writes a line, and exits. If nothing is listening it exits 0 and does nothing, because the human not having the window open is not an error. There is no daemon, no watcher, and no timer anywhere in the app.
+
+`--path` is the file that changed, which is the one place in the command line where it does not mean the bundle: the bundle is the positional, so `sight emit node.changed . --subject node:web` reads the way every other verb reads. `--print` adds a line on stderr when nobody was listening, which is what a script wants when it is checking its own wiring.
+
+The socket is named by the workspace, so two windows on two bundles never share a door. It lives in `.sight/run/`, and in the system temp folder when the bundle sits too deep for a socket name — a Unix socket address is about a hundred bytes, and a path is longer than that sooner than anyone expects.
 
 The direction follows the Language Server Protocol's socket transport: the long-lived reader listens, the short-lived writer connects. Emacs has done the same with `emacsclient` for decades.
 
@@ -141,3 +147,5 @@ If live mode is not pleasant on Sight itself, it is not ready.
 ## Protocol
 
 Live mode is part of the Sight Protocol, not a private feature of the app. Any reader can bind a local socket, accept the envelope, and write decision files. The app is the first client, not the definition.
+
+The desktop window is the reader that exists today. It binds when it opens a bundle and rebinds when it opens another, one socket at a time. A browser tab has no such channel: `sight serve` answers one request per connection and pushes nothing, so a tab reads the files when it is told to and never on a timer.

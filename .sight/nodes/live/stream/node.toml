@@ -2,10 +2,17 @@ schema = 1
 id = "live.stream"
 kind = "module"
 title = "Live stream"
-summary = "Accepts pushed events on a local socket and coalesces bursts for the visual layer."
+summary = "Accepts pushed events on a local socket and hands them to the window."
 tags = ["live", "events"]
 
 [[anchors]]
-path = "src-tauri/src/live.rs"
+path = "crates/sight-core/src/live.rs"
 symbol = "function:listen"
-planned = true
+
+[[anchors]]
+path = "crates/sight-core/src/live.rs"
+symbol = "type:Listening"
+
+[[anchors]]
+path = "src-tauri/src/live.rs"
+symbol = "function:watch"

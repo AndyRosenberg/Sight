@@ -9,7 +9,7 @@ This file is the contract. `sight spec` prints it. `sight brief <feature>` print
 1. Read the brief. It names the objective, the changed files, the affected nodes, and the files you must write.
 2. Choose the feature kind: `feature`, `bug`, `refactor`, `spike`, or `docs`.
 3. Create or update the node, map, and story files. Write one node at a time so live mode can show the map forming.
-4. This version has no live mode, so nothing follows a write. When live mode lands it adds one command here: `sight emit`, one shot, which exits 0 when no window listens. Never block on it, never retry it, never treat a failure as a reason to stop.
+4. After a write, `sight emit <type> --subject <id> [--path <file>]` tells an open window that something changed. It is one shot, it exits 0 when no window listens, and it changes nothing on disk. Never block on it, never retry it, never treat a failure as a reason to stop, and never let it decide what you do next: the files are the truth and the event is a doorbell.
 5. If a choice blocks you, write a decision file. Do not guess.
 6. Run `sight check --strict`. Fix every error. Do not claim success until it passes.
 7. Report which files you wrote and any anchor you could not resolve.

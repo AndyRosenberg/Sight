@@ -6,6 +6,7 @@
 //! against `sight serve` in a browser.
 
 mod commands;
+mod live;
 mod recent;
 mod state;
 
@@ -18,6 +19,7 @@ pub fn run(start: Option<PathBuf>) {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Root::new(start))
+        .manage(live::Live::default())
         .setup(|app| {
             // Launched from Finder there is no argument, so the window opens
             // on the bundle it opened last rather than on an empty screen.
@@ -30,6 +32,11 @@ pub fn run(start: Option<PathBuf>) {
                 // A path given on the command line is the one to remember:
                 // the next double-click has to land where this launch did.
                 recent::write(app.handle(), &current);
+            }
+            // The reader starts with the window, on whatever folder it opened
+            // on. A window with no bundle has no door to open yet.
+            if let Ok(root) = app.state::<Root>().get() {
+                live::watch(app.handle(), root);
             }
             Ok(())
         })
@@ -49,6 +56,14 @@ pub fn run(start: Option<PathBuf>) {
             commands::cli_status,
             commands::install_cli,
         ])
-        .run(tauri::generate_context!())
-        .expect("the Sight window could not start");
+        .build(tauri::generate_context!())
+        .expect("the Sight window could not start")
+        .run(|app, event| {
+            // Closing the window closes the door: a socket file left behind
+            // is a name the next launch has to clear, and the promise in
+            // `docs/live.md` is that it is unlinked when the workspace closes.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<live::Live>().stop();
+            }
+        });
 }

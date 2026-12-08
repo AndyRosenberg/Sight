@@ -19,12 +19,36 @@
     onedge?: (from: string, to: string, kind: string) => void;
   } = $props();
 
+  /** Where the camera is, and the picture it is looking at. */
+  interface Camera {
+    k: number;
+    x: number;
+    y: number;
+    frame: { x: number; y: number; w: number; h: number };
+  }
+
   let width = $state(800);
   let height = $state(600);
   let scale = $state(1);
   let tx = $state(0);
   let ty = $state(0);
   let hovered = $state<string | null>(null);
+  /** The slice the camera was last framed for, so a resize snaps and a new
+   *  place glides. Deliberately not reactive: the effect that reads it also
+   *  writes it, and a reactive read would re-run the effect, which would snap
+   *  the glide it had just started. */
+  let framed: Slice | null = null;
+  /** A camera move in flight, cancelled by any pan or wheel. */
+  let anim: number | null = null;
+  /** Where that move is going, so a second request for the same place does
+   *  not restart it. */
+  let goal: Camera | null = null;
+
+  /** Two cameras looking at the same place, within a pixel and a hair of
+   *  zoom. */
+  function near(a: Camera, b: Camera) {
+    return Math.abs(a.k - b.k) < 0.002 && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
+  }
   let dragging = $state(false);
   /** How tall the sentence at the top of the pane is, so fit can clear it. */
   let legend = $state(0);
@@ -133,54 +157,163 @@
    * reader is here, and the rest of the system is context around them, so
    * the frame holds the story and the pale boxes stay one pan away.
    */
-  function fit() {
+  function fitCamera(): Camera | null {
     let on = data.nodes.filter((n) => n.distance !== null);
     if (on.some((n) => !n.in_feature)) {
       const story = on.filter((n) => n.in_feature);
       if (story.length) on = story;
     }
-    let b = on.length ? frameOf(on) : data.bounds;
-    // A wire that runs outside the boxes is still part of the picture: a
-    // frame that cut it off would leave an arrow pointing at nothing. Wires
-    // to boxes outside the frame are not part of it, though — letting them
-    // stretch the frame is how a story ends up drawn at two thirds of the
-    // size it could be.
+    const boxes = on.length ? frameOf(on) : data.bounds;
+    if (!boxes.w || !boxes.h) return null;
+    // A wire is part of the picture, but it may not stretch the frame. The
+    // boxes are what the reader came to read, and a corridor that runs around
+    // them would shrink the story to make room for an empty lane — which is
+    // how five boxes ended up in the corner of a frame that was mostly lane.
+    // So a wire contributes only the part of itself that lies near the boxes.
+    const near = 56;
+    const limit = {
+      x: boxes.x - near,
+      y: boxes.y - near,
+      x1: boxes.x + boxes.w + near,
+      y1: boxes.y + boxes.h + near,
+    };
+    let b = boxes;
     const framed = new Set(on.map((n) => n.id));
     for (const e of data.edges) {
       if (!framed.has(e.from) || !framed.has(e.to)) continue;
       const route = routes.get(ekey(e));
       if (!route) continue;
       for (const p of route.pts) {
+        const x = Math.min(limit.x1, Math.max(limit.x, p.x));
+        const y = Math.min(limit.y1, Math.max(limit.y, p.y));
+        const x0 = Math.min(b.x, x);
+        const y0 = Math.min(b.y, y);
         b = {
-          x: Math.min(b.x, p.x),
-          y: Math.min(b.y, p.y),
-          w: Math.max(b.x + b.w, p.x) - Math.min(b.x, p.x),
-          h: Math.max(b.y + b.h, p.y) - Math.min(b.y, p.y),
+          x: x0,
+          y: y0,
+          w: Math.max(b.x + b.w, x) - x0,
+          h: Math.max(b.y + b.h, y) - y0,
         };
       }
     }
-    if (!b.w || !b.h) return;
-    const pad = 36;
-    // The legend sits in the top-left corner, and a frame that put a box
-    // under it would hide the first thing the story says. Fit measures the
-    // sentence instead of guessing its height.
-    const top = pad + legend;
-    const roomW = Math.max(80, width - pad * 2);
-    const roomH = Math.max(80, height - top - pad);
+    const r = room();
     // As small as it needs to be, but not so small that nothing can be read:
     // below the floor the titles stop being words and the picture becomes
     // decoration. A level too big for the pane is read by panning, which is
     // why the frame then starts at the top and centred — the story starts at
     // the top, and a reader who pans left and right stays on the chain.
-    const k = Math.max(0.62, Math.min(roomW / b.w, roomH / b.h, 1.3));
-    scale = k;
+    const k = Math.max(0.62, Math.min(r.w / b.w, r.h / b.h, 1.3));
     // Centre it, whether it fits or not: a story that starts off the left
     // edge of the pane looks like a picture that broke, and the middle of a
     // chain is a better place to start a pan from than its corner.
-    tx = pad + (roomW - b.w * k) / 2 - b.x * k;
+    const x = r.pad + (r.w - b.w * k) / 2 - b.x * k;
     // Short enough to fit: centre it. Longer: start at the top, where the
     // story starts.
-    ty = b.h * k <= roomH ? top + (roomH - b.h * k) / 2 - b.y * k : top - b.y * k;
+    const y = b.h * k <= r.h ? r.top + (r.h - b.h * k) / 2 - b.y * k : r.top - b.y * k;
+    return { k, x, y, frame: b };
+  }
+
+  /**
+   * Bring one box into the pane, and only when the frame does not hold it.
+   *
+   * Selecting a box in a story, or following a link to a part the frame left
+   * at the bottom, has to end with that box on screen — otherwise the reader
+   * has to hunt for the thing they just asked for. The scale does not change:
+   * a picture that re-zooms under a click loses the place the reader was
+   * keeping, which is the opposite of what the click was for.
+   */
+  function revealCamera(c: Camera, n: SliceNode): Camera {
+    const r = room();
+    const sx = c.x + n.x * c.k;
+    const sy = c.y + n.y * c.k;
+    const sw = n.w * c.k;
+    const sh = n.h * c.k;
+    const margin = 24;
+    const holds =
+      sx >= r.pad + margin &&
+      sy >= r.top + margin &&
+      sx + sw <= r.pad + r.w - margin &&
+      sy + sh <= r.top + r.h - margin;
+    if (holds) return c;
+    // Aim for the middle of the pane, then pull back so the picture never
+    // leaves a gap at the edge: the first row stays at the top and the last
+    // row at the bottom, rather than both floating mid-pane.
+    //
+    // The pull-back is measured against the frame *and* the box, because a box
+    // the frame does not hold is the case this function exists for: clamping
+    // to the frame alone would centre the frame and leave the box off screen.
+    const f = c.frame;
+    const u = {
+      x: Math.min(f.x, n.x),
+      y: Math.min(f.y, n.y),
+      w: Math.max(f.x + f.w, n.x + n.w) - Math.min(f.x, n.x),
+      h: Math.max(f.y + f.h, n.y + n.h) - Math.min(f.y, n.y),
+    };
+    const uw = u.w * c.k;
+    const uh = u.h * c.k;
+    // The whole picture still fits, so there is nothing to scroll: centre the
+    // picture, and the box is in it. When it does not fit, the box is what the
+    // reader asked for, so the box is what gets the middle of the pane — a
+    // reveal that left it against an edge would be a scroll, not a visit.
+    const x =
+      uw <= r.w
+        ? r.pad + (r.w - uw) / 2 - u.x * c.k
+        : r.pad + (r.w - sw) / 2 - n.x * c.k;
+    const y =
+      uh <= r.h
+        ? r.top + (r.h - uh) / 2 - u.y * c.k
+        : r.top + (r.h - sh) / 2 - n.y * c.k;
+    return { ...c, x, y };
+  }
+
+  /** The room the picture has, under the sentence and inside the padding. */
+  function room() {
+    const pad = 36;
+    // The legend sits in the top-left corner, and a frame that put a box
+    // under it would hide the first thing the story says. Fit measures the
+    // sentence instead of guessing its height.
+    const top = pad + legend;
+    return {
+      pad,
+      top,
+      w: Math.max(80, width - pad * 2),
+      h: Math.max(80, height - top - pad),
+    };
+  }
+
+  /**
+   * The one owner of the camera.
+   *
+   * A change of place moves rather than teleports, because a jump leaves the
+   * reader to work out which box became which region. A pan or a wheel
+   * cancels the move: the reader's hand outranks the animation.
+   */
+  function setCamera(c: Camera, animate: boolean) {
+    // A camera already on its way to this place stays on its way. Measuring a
+    // caption moves a wire, which asks for the frame again a frame later; a
+    // second call that snapped to the same numbers would cut the glide short
+    // at the first step.
+    if (anim && goal && near(goal, c)) return;
+    if (anim) cancelAnimationFrame(anim);
+    anim = null;
+    goal = c;
+    if (!animate) {
+      scale = c.k;
+      tx = c.x;
+      ty = c.y;
+      return;
+    }
+    const from = { k: scale, x: tx, y: ty };
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / 240);
+      const e = 1 - (1 - p) ** 3;
+      scale = from.k + (c.k - from.k) * e;
+      tx = from.x + (c.x - from.x) * e;
+      ty = from.y + (c.y - from.y) * e;
+      anim = p < 1 ? requestAnimationFrame(step) : null;
+    };
+    anim = requestAnimationFrame(step);
   }
 
   /** The rectangle around some boxes. */
@@ -199,7 +332,7 @@
   }
 
   $effect(() => {
-    // Reading these registers the dependency; fit on any change of shape,
+    // Reading these registers the dependency; frame on any change of shape,
     // including a flip to another story, which moves no box and adds none.
     void data;
     void data.level;
@@ -209,7 +342,18 @@
     void width;
     void height;
     void legend;
-    fit();
+    // A selection is a place too. The frame is the overview, so it is asked
+    // for first; the selection then only moves the camera when the frame
+    // left that box outside it.
+    const id = selected;
+    const c = fitCamera();
+    if (!c) return;
+    const n = id ? byId.get(id) : null;
+    const next = n ? revealCamera(c, n) : c;
+    // A new slice is a new place, so it is worth following with the eye. A
+    // resize is not.
+    setCamera(next, data !== framed && framed !== null);
+    framed = data;
   });
 
   $effect(() => {
@@ -253,8 +397,15 @@
     measure();
   });
 
+  /** The reader's hand outranks a camera move in flight. */
+  function stop() {
+    if (anim) cancelAnimationFrame(anim);
+    anim = null;
+  }
+
   function onwheel(event: WheelEvent) {
     event.preventDefault();
+    stop();
     const k = Math.exp(-event.deltaY * 0.0015);
     const next = Math.min(3, Math.max(0.15, scale * k));
     // Zoom about the cursor, not the origin, or the picture slides away.
@@ -268,6 +419,7 @@
   let start = { x: 0, y: 0, tx: 0, ty: 0 };
   function ondown(event: PointerEvent) {
     if (event.button !== 0) return;
+    stop();
     dragging = true;
     start = { x: event.clientX, y: event.clientY, tx, ty };
     (event.currentTarget as Element).setPointerCapture(event.pointerId);

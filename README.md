@@ -8,7 +8,7 @@ See the shape of the code before you read it.
 
 Sight is a desktop workspace for understanding a codebase at three layers: a visual map of the system, the story of why it is shaped that way, and the source itself. The map is the front door. Narratives live in `.sight/` as plain files beside the code — not as comments inside it. While an agent works, the map updates live and decisions surface as files.
 
-Status: `0.2.5`, and it runs. The desktop app opens a repository, draws the system as one flowchart — rows of steps joined by arrows, starting wherever a story starts — lists every story the bundle tells and lights the one you pick, and drills from a box to its story to the code underneath, where you can edit and save, and the app refuses to overwrite a file that moved while you were reading it.
+Status: `0.3.0`, and it runs. The desktop app opens a repository, draws the system as one flowchart — rows of steps joined by arrows, starting wherever a story starts — lists every story the bundle tells and lights the one you pick, and drills from a box to its story to the code underneath, where you can edit and save, and the app refuses to overwrite a file that moved while you were reading it. Opening a box takes the view with it, and a running agent can make the map move without anyone touching the window.
 
 ## What it looks like
 
@@ -31,6 +31,10 @@ Click a box and its story opens beside the map. The story says why the shape is 
 Click an anchor and the code opens at the symbol, not at line one. The verbs stay off the arrows until you hover one, because a page of words competes with the boxes for the same attention. `⌘S` saves. If an agent rewrote the file while you were reading it, the save is refused and `reload` is offered instead.
 
 ![The code pane, open at an anchor](docs/images/code.png)
+
+Going somewhere moves the picture rather than cutting to it: opening a domain, following a link out of a story, or landing on a filter hit pans the view to that box, and the box you asked for gets the middle of the pane. The zoom does not change, because a picture that re-scales under a click loses the place the reader was keeping. Any pan or wheel cancels the move, since the reader's hand outranks the animation.
+
+While an agent works, the map keeps up without a reload. `sight emit node.changed --subject node:web` writes one line to a local socket, and the window re-reads what it is showing. Files are the truth and events are only notifications: nothing in the app waits for an event, so a dropped line costs a stale picture and never a wrong one, and there is no watcher and no timer anywhere in it.
 
 ## Download it
 
@@ -59,6 +63,7 @@ sight check .                      # validate a bundle
 sight serve .                      # the same answers over HTTP, for a browser
 sight app .                        # open the window on this folder
 sight brief                        # Markdown for a coding agent
+sight emit node.changed --subject node:web   # tell an open window what changed
 ```
 
 `npm run tauri build` produces the app bundle with the command line inside it, so a person who installs the app can type `sight` in a terminal.

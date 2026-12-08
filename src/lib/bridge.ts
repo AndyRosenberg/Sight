@@ -289,6 +289,38 @@ export const initBundle = (path: string) =>
   call<WorkspaceInfo>("init_bundle", { path });
 export const currentBundle = () => call<string | null>("current_bundle");
 
+/**
+ * A notification that something on disk changed.
+ *
+ * The shape is the protocol's envelope (`docs/live.md`), and the rule that
+ * goes with it: this is a doorbell, not the state. Whatever it says, the
+ * answer is to refetch through the calls above — a payload is a hint about
+ * what to look at, never a substitute for looking.
+ */
+export interface LiveEvent {
+  seq: number;
+  ts: string;
+  type: string;
+  subject: string;
+  payload: unknown;
+}
+
+/**
+ * Listen for live events, and hand back the way to stop listening.
+ *
+ * Only the desktop app has a socket to listen on. A browser tab is served by
+ * `sight serve`, which is one request per connection and no channel to push
+ * on, so a tab simply never hears anything — and a tab that reloaded when it
+ * felt like it would be a timer, which is the thing live mode exists to
+ * avoid.
+ */
+export async function onLive(handler: (event: LiveEvent) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const stop = await listen<LiveEvent>("sight://live", (e) => handler(e.payload));
+  return stop;
+}
+
 /** Where the command line is, and where it would go. */
 export interface CliStatus {
   /** Where `sight` resolves in this process's PATH, which is not the shell's. */

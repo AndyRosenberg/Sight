@@ -13,11 +13,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_sight");
 /// Names the contract uses for features that have not landed. Every entry
 /// here is a gap someone chose, and the test fails if one goes stale: once
 /// the document stops naming it, the entry has to go.
-const PLANNED: &[&str] = &[
-    // Live mode. `docs/live.md` and ADR 0007 describe it; nothing implements
-    // the socket yet, and the contract says so in step 4.
-    "emit",
-];
+const PLANNED: &[&str] = &[];
 
 fn contract() -> String {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/agent-spec.md");

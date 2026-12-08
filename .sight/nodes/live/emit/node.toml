@@ -1,0 +1,14 @@
+schema = 1
+id = "live.emit"
+kind = "module"
+title = "Emit"
+summary = "Writes one event line to the socket and exits without waiting."
+tags = ["live", "events", "cli"]
+
+[[anchors]]
+path = "crates/sight-cli/src/main.rs"
+symbol = "function:emit"
+
+[[anchors]]
+path = "crates/sight-core/src/live.rs"
+symbol = "function:emit"

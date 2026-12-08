@@ -82,8 +82,8 @@ A view type is data. The renderer asks the registry for the type, then mounts th
 4. The UI asks for a **slice** — scope, level, viewport, selector — never the model. Geometry crosses the boundary as typed arrays, labels as one interned string table. See [scale](scale.md).
 5. Stories and source are fetched on demand. Neither is ever in a slice.
 6. The app binds `.sight/run/<workspace-hash>.sock` and accepts event envelopes from `sight emit` or from a spawned agent's stdout.
-7. Each event is forwarded to the webview as `sight:event`. The UI refetches the affected resource. It never trusts an event payload as state.
-8. A new connection begins with a state read, so a dropped channel is repaired by reading the bundle, not by rescanning on a timer.
+7. Each event is forwarded to the webview as `sight://live`. The UI refetches everything it is showing, through the same calls a click makes, and never trusts an event payload as state.
+8. A burst of events becomes one read: the window waits for the burst to finish arriving, then reads once. A missed line costs a stale picture, never a wrong one, and coming back to the window reads again.
 9. Open windows keep their subject; if it vanished, they show a tombstone.
 10. Story, decision, and source saves are atomic (write temp, rename), revalidated, then broadcast.
 
@@ -169,7 +169,7 @@ Compose is a bridge, not a generator.
 1. `sight brief <feature>` emits a Markdown brief: feature metadata, changed files, affected nodes, existing stories, the format contract, the narrative contract, and the exact files to write.
 2. In-app, the user can copy the brief or run a configured command.
 3. The command runs with `std::process::Command`, no shell, cwd = workspace root, brief on stdin.
-4. stdout/stderr stream as `sight:event`; the visual layer updates from the files, not from the log. The log is secondary. Cancel kills the process.
+4. stdout/stderr stream into the log pane; the visual layer updates from the files, not from the log. The log is secondary. Cancel kills the process.
 5. On exit 0, the workspace reloads and the final check runs. On non-zero, the log stays open.
 6. A command from `workspace.toml` is arbitrary code execution. The first run per workspace requires explicit approval; the approval is stored by workspace path + command hash.
 
@@ -189,7 +189,7 @@ Default is no command. The app is fully useful with copy-paste.
 - Bind failure on a stale socket unlinks and rebinds once, then reports.
 - A connection is a stream of newline-delimited envelopes; the first exchange is a state read.
 - `sight emit` connects, writes one line, closes, exits 0. No listener is exit 0, not an error.
-- There is no watcher thread and no polling timer in the app. `⌘R`, window focus, and workspace open are the re-read triggers.
+- There is no watcher thread and no polling timer in the app. An event, window focus, and opening a workspace are the re-read triggers, and all three call the same read.
 
 ## Testing
 

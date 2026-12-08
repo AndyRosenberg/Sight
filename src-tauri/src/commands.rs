@@ -10,6 +10,7 @@ use sight_core::api;
 use sight_core::slice::Slice;
 use tauri::{AppHandle, State};
 
+use crate::live;
 use crate::recent;
 use crate::state::Root;
 
@@ -109,6 +110,9 @@ pub fn open_bundle(
     let path = PathBuf::from(path);
     let opened = root.set(path)?;
     recent::write(&app, &opened);
+    // The reader moves with the window: the socket is the folder's, so
+    // opening a second folder means closing the first one's door.
+    live::watch(&app, opened.clone());
     api::workspace(&opened).map_err(|e| format!("{e:#}"))
 }
 
@@ -122,6 +126,7 @@ pub fn init_bundle(
     api::init(&path).map_err(|e| format!("{e:#}"))?;
     let opened = root.set(path)?;
     recent::write(&app, &opened);
+    live::watch(&app, opened.clone());
     api::workspace(&opened).map_err(|e| format!("{e:#}"))
 }
 

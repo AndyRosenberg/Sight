@@ -6,8 +6,17 @@ id = "live.stream"
 [[nodes]]
 id = "live.decisions"
 
+[[nodes]]
+id = "live.emit"
+
 [[edges]]
 from = "live.decisions"
 to = "live.stream"
 kind = "listens"
 label = "decision.resolved"
+
+[[edges]]
+from = "live.emit"
+to = "live.stream"
+kind = "feeds"
+label = "node.changed"
