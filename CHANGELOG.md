@@ -41,6 +41,14 @@ node, its story, and an anchor within a few milliseconds and three reads of one
 workspace for one picture is three times the work. There is no watcher and no
 timer: a dropped line costs a stale picture, never a wrong one.
 
+**A first event may name a place.** An event whose subject is a feature moves
+the reader into it, but only while the reader has chosen no place of their own.
+An agent that opens the window and starts working pulls the reader in with its
+first `feature.updated`, and the events after it draw live inside. Once the
+reader has clicked a box or picked a reading, the event stops steering: the hand
+outranks the agent, and the switch itself pushes a history entry, so back
+returns to the whole system.
+
 **One name, two languages.** The channel is a string in Rust and a string in
 TypeScript, and neither can import the other, so a test reads both files and
 compares them. A listener on a name nobody emits is silent, which is exactly the

@@ -16,7 +16,7 @@
   import SessionPicker from "./lib/panes/SessionPicker.svelte";
   import FeaturePicker from "./lib/panes/FeaturePicker.svelte";
   import Feature from "./lib/panes/Feature.svelte";
-  import type { EdgeDetail, FeatureDetail, SessionInfo } from "./lib/bridge";
+  import type { EdgeDetail, FeatureDetail, LiveEvent, SessionInfo } from "./lib/bridge";
 
   type View = "flow" | "dsm" | "outline";
   type Pane = "story" | "code" | "session";
@@ -508,8 +508,28 @@
     pending = setTimeout(() => settle(flash), 140);
   }
 
+  /**
+   * An event may name a place — but only move the reader who has none.
+   *
+   * When an agent opens the window and starts working, the first feature
+   * event pulls the reader into that feature and the events after it draw
+   * live inside. Once the reader has picked a box or a reading, the event
+   * stops steering: the hand outranks the agent, and a picture that jumps
+   * under a click is a picture the click was about.
+   */
+  function follow(event: LiveEvent) {
+    if (!event.subject.startsWith("feature:")) return;
+    if (feature || selected || edgeKey) return;
+    const id = event.subject.slice("feature:".length);
+    if (!id || id === current?.id) return;
+    void pickFeature(id);
+  }
+
   let stopLive: (() => void) | null = null;
-  api.onLive(() => soon()).then((stop) => (stopLive = stop));
+  api.onLive((event) => {
+    follow(event);
+    soon();
+  }).then((stop) => (stopLive = stop));
 
   // The socket belongs to the window, so it closes with it.
   $effect(() => () => stopLive?.());
