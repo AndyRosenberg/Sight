@@ -617,13 +617,13 @@ pub fn feature(repo: &Path, id: &str) -> Result<FeatureDetail> {
                             .edges
                             .iter()
                             .filter(|edge| edge.from == node.id || edge.to == node.id)
-                            .filter_map(|edge| {
+                            .map(|edge| {
                                 let title = |id: &str| {
                                     ws.node(id)
                                         .map(|n| n.title.clone())
                                         .unwrap_or_else(|| id.to_string())
                                 };
-                                Some(ConnectionRef {
+                                ConnectionRef {
                                     from: edge.from.clone(),
                                     to: edge.to.clone(),
                                     from_title: title(&edge.from),
@@ -631,7 +631,7 @@ pub fn feature(repo: &Path, id: &str) -> Result<FeatureDetail> {
                                     kind: edge.kind.clone(),
                                     label: edge.label.clone(),
                                     when: edge.when.clone(),
-                                })
+                                }
                             })
                             .collect();
                         Some(WalkthroughStep {
