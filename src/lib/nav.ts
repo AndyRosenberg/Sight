@@ -23,7 +23,7 @@ export interface Subject {
   scope: string | null;
   node: string | null;
   view: "flow" | "dsm" | "outline";
-  pane: "story" | "code" | "session";
+  pane: "story" | "code" | "session" | "walkthrough";
   /** `from|to|kind` when the subject is a connection rather than a node. */
   edge: string | null;
   /** The session on screen, when the session pane is open. A session is a
@@ -66,7 +66,13 @@ export function fromQuery(search: string): Subject {
     node: p.get("node") || null,
     view: p.get("view") === "outline" ? "outline" : p.get("view") === "dsm" ? "dsm" : "flow",
     pane:
-      p.get("pane") === "code" ? "code" : p.get("pane") === "session" ? "session" : "story",
+      p.get("pane") === "code"
+        ? "code"
+        : p.get("pane") === "session"
+          ? "session"
+          : p.get("pane") === "walkthrough"
+            ? "walkthrough"
+            : "story",
     edge: p.get("edge") || null,
     session: p.get("session") || null,
     from: p.get("from") || null,

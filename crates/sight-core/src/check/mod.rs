@@ -535,7 +535,14 @@ fn features(ws: &Workspace, vocab: &HashSet<&str>, out: &mut Vec<Diagnostic>) {
                 ));
             }
             if ![
-                "flow", "prose", "source", "dsm", "outline", "matrix", "timeline",
+                "flow",
+                "prose",
+                "walkthrough",
+                "source",
+                "dsm",
+                "outline",
+                "matrix",
+                "timeline",
             ]
             .contains(&view.ty.as_str())
             {

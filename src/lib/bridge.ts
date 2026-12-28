@@ -15,9 +15,10 @@
 export interface FeatureInfo {
   id: string;
   title: string;
-  objective: string;
+  objective: string | null;
   status: string;
   walk: Walk;
+  views: ViewInfo[];
 }
 
 export interface WorkspaceInfo {
@@ -148,6 +149,14 @@ export interface NodeDetail {
  * what came before, what forced the change, and what it cost, and may have
  * beats that walk through it in order.
  */
+export interface ViewInfo {
+  id: string;
+  layer: string;
+  type: string;
+  title: string;
+  source: string;
+}
+
 export interface FeatureDetail {
   id: string;
   title: string;
@@ -157,6 +166,27 @@ export interface FeatureDetail {
   beats: { id: string; text: string }[];
   /** The nodes the feature's map names, in the order the beats visit them. */
   cast: { id: string; title: string; kind: string }[];
+  views: ViewInfo[];
+  /** Present only when the feature declares a walkthrough narrative view. */
+  walkthrough: WalkthroughStep[];
+}
+
+export interface WalkthroughStep {
+  node: { id: string; title: string; kind: string };
+  summary: string;
+  anchors: Anchor[];
+  beat: { id: string; text: string } | null;
+  connections: ConnectionRef[];
+}
+
+export interface ConnectionRef {
+  from: string;
+  to: string;
+  from_title: string;
+  to_title: string;
+  kind: string;
+  label: string | null;
+  when: string | null;
 }
 
 export interface EdgeDetail {

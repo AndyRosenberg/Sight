@@ -345,7 +345,7 @@ opinions drift.
 
 ## `views/`
 
-A view is an optional projection of the feature or node. v1 ships `flow` (visual), `prose` (narrative), and `source` (code) as defaults; a file is only needed to add or override a view.
+A view is an optional projection of the feature or node. v1 ships `flow` (visual), `prose` (narrative), `walkthrough` (narrative), and `source` (code). A feature declares a walkthrough through `views/walkthrough.toml`; when present, it is the feature's default narrative reading. `prose` is the fallback when no walkthrough is declared.
 
 ```toml
 schema = 1
@@ -361,6 +361,7 @@ options = { direction = "top_down", group_by = "domain" }
 - `source` must exist and be compatible with the type. It is relative to the folder that contains `views/`.
 - An unknown `type` is a warning and falls back to the default for its layer.
 - `options.direction` is `top_down` or `bottom_up` and decides which end of the story a flow view opens from. A reader who names a direction in the request overrides it.
+- A walkthrough declares `layer = "narrative"`, `type = "walkthrough"`, and `source = "map.toml"`. Its order comes from the map's `[[nodes]]` list; beats and anchors stay in their existing files. It is the default feature narrative when declared, not an additional source of truth.
 - See [views](views.md) for the visual and narrative types.
 
 ## `decisions/`

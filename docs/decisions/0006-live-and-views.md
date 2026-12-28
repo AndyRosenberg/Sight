@@ -12,7 +12,7 @@ The visual layer also cannot be one fixed diagram. A flowchart answers "what con
 
 Make the visual layer the default entry point, with a view registry.
 
-- v1 ships `flow` (visual), `prose` (narrative), and `source` (code).
+- v1 ships `flow` (visual), `prose` (narrative), `walkthrough` (narrative), and `source` (code). See [0021](0021-a-walkthrough-is-a-view.md) for the declared walkthrough default and prose fallback.
 - A view is an optional TOML file that names a registered type and a source.
 - Adding a view type changes the renderer, not the model.
 - Live mode consumes the event envelope over a local socket and refetches the affected resource. See [0007](0007-event-transport.md) for the transport, which replaced the `sight watch` process.

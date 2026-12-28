@@ -183,7 +183,11 @@ source = "map.toml"
 options = { direction = "top_down" }
 ```
 
-The three v1 types are `flow`, `prose`, and `source`. Later types are additive. An unknown type falls back to the default for its layer. See [views](views.md).
+The v1 types are `flow`, `prose`, `walkthrough`, and `source`. `walkthrough`
+is an opt-in narrative projection declared by `views/walkthrough.toml`; it
+uses the feature's existing map order, beats, and anchors. Later types are
+additive. An unknown type falls back to the default for its layer. See
+[views](views.md).
 
 ## Diagnostics
 
@@ -242,7 +246,7 @@ A tool can implement the protocol at four levels:
 
 | Level | Must do |
 |---|---|
-| Reader | Parse the bundle, validate it, render `flow`, `prose`, and `source`. |
+| Reader | Parse the bundle, validate it, render `flow`, `prose`, `walkthrough`, and `source`. |
 | Resolver | Resolve anchors and list symbols for at least one language. |
 | Live | Accept the event envelope on at least one transport, and read/write decision files. |
 | Editor | Save stories and source atomically with conflict detection. |

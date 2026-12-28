@@ -25,7 +25,7 @@ This file is the contract. `sight spec` prints it. `sight brief <feature>` print
 - Do not rewrite a story you did not affect unless the brief asks you to.
 - If a new edge kind is needed, add it to `[vocabulary] edge_kinds` in `workspace.toml` first.
 - If the code does not exist yet, set `planned = true` on the anchor.
-- Do not write `views/` unless the brief asks. `flow`, `prose`, and `source` are the defaults.
+- Do not write `views/` unless the brief asks. `flow`, `prose`, and `source` are the defaults. A walkthrough is opt-in: declare `views/walkthrough.toml` with `layer = "narrative"`, `type = "walkthrough"`, and `source = "map.toml"`. Order its nodes in `map.toml`, attach beats with `beat = "<file stem>"`, and use existing node anchors. After a walkthrough write, emit `walkthrough.updated --subject feature:<feature-id> --path <changed-file>`. The event asks the open window to refetch and open that feature's declared walkthrough; it never carries the walkthrough itself. If the feature has no declared walkthrough, the window leaves the reader where they are. To open a feature directly from a terminal, run `sight app <repo> --feature <feature-id>`; a declared walkthrough is its default reading, and prose remains the fallback.
 - Do not write SVG, HTML, or view scripts. The agent writes data, prose, and decisions.
 - Name the walk. `[walk] entry` in `workspace.toml` is the action a person takes — the click, the request, the keystroke — and `[walk] root` is the atomic thing everything else is made of, such as the table or the folder. Two ids, both real nodes. The flow is a flowchart: read top-down it starts at `entry` and follows the arrows through what that needs, and read bottom-up it starts at `root` and follows the same arrows the other way. Nothing is drawn inside anything. A bundle with no walk still draws; it starts wherever the arrows do.
 - The files are the truth. Live mode is a courtesy to an open window, not a step in the build. If the app never hears about a write, the next person to open the workspace still sees the right thing.
@@ -78,7 +78,8 @@ The full reference, including every required field and a worked example, is `doc
         ├── beats/
         │   └── 01-<slug>.md
         ├── views/                  # optional; defaults exist
-        │   └── flow.toml
+        │   ├── flow.toml
+        │   └── walkthrough.toml      # opt-in guided reading
         └── decisions/
             └── 0001-<slug>.toml
 ```

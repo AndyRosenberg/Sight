@@ -317,6 +317,16 @@ pub struct Feature {
     pub decisions: Vec<Decision>,
 }
 
+impl Feature {
+    /// A walkthrough is opt-in: the feature declares the narrative view, and
+    /// the reader projects the existing map, beats, and anchors from it.
+    pub fn has_walkthrough(&self) -> bool {
+        self.views
+            .iter()
+            .any(|view| view.layer == "narrative" && view.ty == "walkthrough")
+    }
+}
+
 /// Where a story starts.
 ///
 /// A flow ranks nodes by how far the data has travelled, which answers

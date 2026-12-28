@@ -48,6 +48,30 @@ fn a_written_event_arrives_at_the_reader() {
 }
 
 #[test]
+fn a_walkthrough_update_arrives_as_a_notification() {
+    let temp = Temp::new("walkthrough-update");
+    let listening = live::listen(&temp.0).unwrap();
+    let heard = std::thread::spawn(move || listening.next_events());
+    assert!(live::emit(
+        &temp.0,
+        "walkthrough.updated",
+        "feature:004-read-the-invite-path",
+        serde_json::json!({ "path": ".sight/features/004-read-the-invite-path/map.toml" })
+    )
+    .unwrap());
+
+    let events = heard.join().unwrap();
+    assert_eq!(events.len(), 1);
+    let (kind, subject, payload) = &events[0];
+    assert_eq!(kind, "walkthrough.updated");
+    assert_eq!(subject, "feature:004-read-the-invite-path");
+    assert_eq!(
+        payload["path"],
+        ".sight/features/004-read-the-invite-path/map.toml"
+    );
+}
+
+#[test]
 fn a_burst_arrives_in_the_order_it_was_written() {
     let temp = Temp::new("burst");
     let listening = live::listen(&temp.0).unwrap();

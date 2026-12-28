@@ -356,7 +356,8 @@ fn parse_feature(file: &Path, dir: &Path) -> Result<Feature> {
 fn load_views(dir: &Path) -> Vec<ViewFile> {
     #[derive(Deserialize)]
     struct ViewToml {
-        id: String,
+        #[serde(default)]
+        id: Option<String>,
         layer: String,
         #[serde(rename = "type")]
         ty: String,
@@ -378,7 +379,12 @@ fn load_views(dir: &Path) -> Vec<ViewFile> {
             continue;
         };
         out.push(ViewFile {
-            id: v.id,
+            id: v.id.unwrap_or_else(|| {
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or("view")
+                    .to_string()
+            }),
             layer: v.layer,
             ty: v.ty,
             title: v.title,

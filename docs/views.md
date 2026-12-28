@@ -7,7 +7,7 @@ Sight has three layers, and each layer can have more than one view type:
 | Layer | v1 view | Later views |
 |---|---|---|
 | Visual | `flow` | `timeline`, `matrix`, then diff, swimlane, tree |
-| Narrative | `prose` | decisions, walkthrough, compare, faq |
+| Narrative | `prose`, `walkthrough` | decisions, compare, faq |
 | Code | `source` | diff, blame, references |
 
 A view never owns facts. It reads the same nodes, maps, stories, and anchors. Adding a view type changes the lens, not the model.
@@ -99,7 +99,9 @@ options = { direction = "top_down", group_by = "domain", level = "auto" }
 - A missing view file means the default for that layer.
 - An unknown type is a warning and falls back to the default; it is not a broken workspace.
 
-There is one view per layer and no second projection of the same layer. A view
+There is one default view per layer and no second projection of the same
+layer. A feature may declare a walkthrough as its narrative default; prose
+remains the fallback and an explicit pane link can still choose prose. A view
 that showed the same nodes as a tree of folders would be a second opinion about
 one picture, and the reader would have to know which opinion to trust.
 
@@ -190,12 +192,35 @@ Each one is a registered type with a schema for its options. None of them requir
 
 ### `prose` (v1)
 
-The feature story and the node story, plus beats. This is the default narrative view. It is Markdown, anchored by links to nodes and symbols.
+The feature story and the node story, plus beats. This is the fallback narrative view when a feature does not declare a walkthrough. It is Markdown, anchored by links to nodes and symbols.
+
+### `walkthrough` (v1)
+
+An opt-in narrative view declared by `views/walkthrough.toml`:
+
+```toml
+schema = 1
+id = "walkthrough"
+layer = "narrative"
+type = "walkthrough"
+title = "Read the change"
+source = "map.toml"
+```
+
+The path is a projection of `map.toml`: nodes stay in map order, and a beat
+appears once at the first node that names it. Nodes without a beat remain in
+the path as code stops; the app does not invent prose for them. The current
+step is the selected node, so the map, URL, and reading pane stay in sync.
+Full node stories and connection details are read through the existing detail
+APIs when the reader opens them. Selecting a feature with this declaration
+opens the walkthrough by default. A feature-only URL such as
+`?feature=001-let-them-in` does the same; an explicit `pane=story` or
+`pane=code` link still wins. Without this declaration, `prose` remains the
+default narrative view and no walkthrough is offered.
 
 ### Later narrative views
 
 - `decisions` — the decision log: question, options, choice, rationale, status.
-- `walkthrough` — an ordered path through beats and anchors, with next/previous.
 - `compare` — before and after, side by side, anchored to the same symbols.
 - `faq` — the questions a reviewer actually asks, each answered by a link to a story.
 
@@ -219,7 +244,10 @@ type ViewType = {
 };
 ```
 
-The app ships `flow`, `prose`, and `source`. Any editor that implements the protocol can ship the same three and add its own.
+The app ships `flow`, `prose`, `walkthrough`, and `source`. `walkthrough` is
+opt-in to declare, and is the default feature narrative when declared; prose
+is the fallback. Any editor that implements the protocol can ship the same
+views and add its own.
 
 ## Rules
 

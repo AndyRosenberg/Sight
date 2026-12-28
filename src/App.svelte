@@ -16,10 +16,11 @@
   import SessionPicker from "./lib/panes/SessionPicker.svelte";
   import FeaturePicker from "./lib/panes/FeaturePicker.svelte";
   import Feature from "./lib/panes/Feature.svelte";
+  import Walkthrough from "./lib/panes/Walkthrough.svelte";
   import type { EdgeDetail, FeatureDetail, LiveEvent, SessionInfo } from "./lib/bridge";
 
   type View = "flow" | "dsm" | "outline";
-  type Pane = "story" | "code" | "session";
+  type Pane = "story" | "code" | "session" | "walkthrough";
 
   let info = $state<WorkspaceInfo | null>(null);
   let rows = $state<LevelRow[]>([]);
@@ -61,6 +62,7 @@
    *  which is the reading a bundle opens on. */
   let feature = $state<string | null>(null);
   let featureDetail = $state<FeatureDetail | null>(null);
+  let featureRequest = 0;
   /** True for a moment after live events landed, so the map can say it moved. */
   let touched = $state(false);
 
@@ -94,6 +96,10 @@
    *  something a reader chooses, so a bundle opens on the map and not on the
    *  first story in the folder. */
   const current = $derived(info?.features.find((f) => f.id === feature) ?? null);
+  const hasWalkthrough = $derived(
+    current?.views.some((view) => view.layer === "narrative" && view.type === "walkthrough") ??
+      false,
+  );
 
   const activeSession = $derived(sessions.find((s) => s.status === "active") ?? null);
   const session = $derived(sessions.find((s) => s.id === openSession) ?? null);
@@ -137,6 +143,17 @@
       feature = start.feature;
 
       info = await api.workspace();
+      if (start.feature && !location.search.includes("pane=")) {
+        const requested = info.features.find((item) => item.id === start.feature);
+        // A feature URL names the reading, not a hidden tab. Its declared
+        // walkthrough is the default narrative; prose remains the fallback.
+        start.pane = requested?.views.some(
+          (view) => view.layer === "narrative" && view.type === "walkthrough",
+        )
+          ? "walkthrough"
+          : "story";
+        pane = start.pane;
+      }
       rows = await api.levels();
       sessions = await api.sessions().catch(() => []);
       // The address bar wins: a link to a session opens that session.
@@ -264,14 +281,17 @@
   /** The feature's own prose, which is what the pane says when nothing is
    *  selected: the story of the change, then the beats that walk through it. */
   async function readFeature(id: string | null) {
+    const request = ++featureRequest;
     if (!id) {
       featureDetail = null;
       return;
     }
+    if (featureDetail?.id !== id) featureDetail = null;
     try {
-      featureDetail = await api.feature(id);
+      const next = await api.feature(id);
+      if (request === featureRequest) featureDetail = next;
     } catch (e) {
-      error = String(e);
+      if (request === featureRequest) error = String(e);
     }
   }
 
@@ -279,8 +299,44 @@
    *  records it and the back button returns to the one before. Picking the
    *  one you are already in goes back to the top of it. */
   async function pickFeature(id: string | null) {
-    if (id === current?.id && !selected && !edgeKey) return;
-    await apply({ ...subject, feature: id, node: null, edge: null }, true);
+    // The feature loader and the first-step effect own the rest. Keeping the
+    // request in one place prevents a slow previous feature from winning.
+    const next = info?.features.find((item) => item.id === id);
+    const walkthrough = next?.views.some(
+      (view) => view.layer === "narrative" && view.type === "walkthrough",
+    );
+    await apply(
+      { ...subject, feature: id, node: null, edge: null, pane: walkthrough ? "walkthrough" : "story" },
+      true,
+    );
+  }
+
+  /** An agent can name the reading it wants without finding the tab. */
+  async function openWalkthrough(id: string) {
+    try {
+      // The event may arrive just after the feature was created. Read the
+      // declaration from disk instead of waiting for the next workspace poll.
+      const detail = await api.feature(id);
+      const declared = detail.views.some(
+        (view) => view.layer === "narrative" && view.type === "walkthrough",
+      );
+      if (!declared) return;
+      if (!info?.features.some((item) => item.id === id)) {
+        info = await api.workspace();
+      }
+      await apply(
+        { ...subject, feature: id, node: null, edge: null, pane: "walkthrough" },
+        true,
+      );
+    } catch {
+      // A notification for a feature that is not in this bundle is not a
+      // reason to replace the reader's current place.
+    }
+  }
+
+  /** A step is a place in the feature, not a new navigation stack. */
+  async function walkthroughAt(id: string) {
+    await apply({ ...subject, node: id, edge: null, pane: "walkthrough" }, true);
   }
 
   $effect(() => {
@@ -302,6 +358,15 @@
     // than adding one. Everything else was already written by `apply`.
     void pane;
     void view;
+  });
+
+  $effect(() => {
+    // A shared link can name a feature without naming its first stop. Select
+    // that stop without adding a history entry, so the map and the reading
+    // pane never disagree about where the walkthrough begins.
+    if (pane !== "walkthrough" || !hasWalkthrough || !current || !featureDetail || featureDetail.id !== current.id || selected) return;
+    const first = featureDetail.walkthrough[0]?.node.id;
+    if (first) void apply({ ...subject, node: first, pane: "walkthrough" }, false);
   });
 
   /**
@@ -329,6 +394,10 @@
   async function select(id: string) {
     opened = null;
     await apply({ ...subject, node: id, edge: null, pane: "story" });
+  }
+
+  function walkthroughConnection(from: string, to: string, kind: string) {
+    void readEdge(`${from}|${to}|${kind}`);
   }
 
   async function drill(id: string) {
@@ -509,19 +578,25 @@
   }
 
   /**
-   * An event may name a place — but only move the reader who has none.
+   * An event may name a place — but only move the reader who has none,
+   * except for an explicit walkthrough request from the agent.
    *
    * When an agent opens the window and starts working, the first feature
    * event pulls the reader into that feature and the events after it draw
-   * live inside. Once the reader has picked a box or a reading, the event
-   * stops steering: the hand outranks the agent, and a picture that jumps
-   * under a click is a picture the click was about.
+   * live inside. Once the reader has picked a box or a reading, ordinary
+   * events stop steering: the hand outranks the agent. A walkthrough update
+   * is different because the agent explicitly asked for that reading.
    */
   function follow(event: LiveEvent) {
     if (!event.subject.startsWith("feature:")) return;
-    if (feature || selected || edgeKey) return;
     const id = event.subject.slice("feature:".length);
-    if (!id || id === current?.id) return;
+    if (!id) return;
+    if (event.type === "walkthrough.updated") {
+      void openWalkthrough(id);
+      return;
+    }
+    if (feature || selected || edgeKey) return;
+    if (id === current?.id) return;
     void pickFeature(id);
   }
 
@@ -740,6 +815,14 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
               session
             </button>
           {/if}
+          {#if hasWalkthrough && featureDetail?.walkthrough.length}
+            <button
+              data-on={pane === "walkthrough"}
+              onclick={() => apply({ ...subject, pane: "walkthrough" }, false)}
+            >
+              walkthrough
+            </button>
+          {/if}
           <button
             data-on={pane === "story"}
             onclick={() => apply({ ...subject, pane: "story" }, false)}
@@ -760,6 +843,15 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
         {#if pane === "session" && session}
           <SessionPicker {sessions} features={info?.features ?? []} current={session.id} onpick={openSessionAt} />
           <Session {session} />
+        {:else if pane === "walkthrough" && hasWalkthrough && current && featureDetail?.id === current.id}
+          <Walkthrough
+            feature={featureDetail}
+            current={selected}
+            detail={detail}
+            onstep={walkthroughAt}
+            onanchor={open}
+            onconnection={walkthroughConnection}
+          />
         {:else if pane === "story" || !file}
           {#if edge}
             <Edge {edge} onselect={select} onanchor={open} />

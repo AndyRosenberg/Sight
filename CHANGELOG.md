@@ -6,6 +6,18 @@ The version follows the format, not the app. See [docs/release.md](docs/release.
 
 The format is the same. The window has a camera, and it has ears.
 
+**A feature can open as a path.** A feature may declare `views/walkthrough.toml`
+to make its existing map order, beats, and anchors the default narrative
+reading. The walkthrough stays a projection of those files: it does not invent
+prose or become another source of truth. Prose remains the fallback, and an
+explicit story or code link still wins.
+
+**The agent can open the reading directly.** `sight app <repo> --feature <id>`
+opens the feature's default reading, including its declared walkthrough. In an
+already-open window, `sight emit walkthrough.updated --subject feature:<id>`
+refetches the files and opens that reading without requiring the human to find
+the tab. Ordinary feature events still do not steal the reader's place.
+
 **The view goes where you clicked.** Opening a domain used to draw its children
 in the bottom-left of an empty pane, because the frame was measured around wire
 corridors that run outside the boxes: five boxes in a corner of a frame that was

@@ -700,8 +700,15 @@ fn a_feature_reads_as_a_story_with_its_beats_and_cast() {
         .node("a.two", "module", Some("src/a.rs"));
     f.feature(
         "001-one",
-        "\n[[nodes]]\nid = \"a.one\"\nbeat = \"01-one\"\n\n[[nodes]]\nid = \"a.two\"\nbeat = \"01-one\"\n",
+        "\n[[nodes]]\nid = \"a.one\"\nbeat = \"01-one\"\n\n[[nodes]]\nid = \"a.two\"\nbeat = \"01-one\"\n\n[[edges]]\nfrom = \"a.one\"\nto = \"a.two\"\nkind = \"reads\"\n",
     );
+    let views = f.repo().join(".sight/features/001-one/views");
+    std::fs::create_dir_all(&views).unwrap();
+    std::fs::write(
+        views.join("walkthrough.toml"),
+        "schema = 1\nlayer = \"narrative\"\ntype = \"walkthrough\"\nsource = \"map.toml\"\n",
+    )
+    .unwrap();
 
     let detail = api::feature(f.repo(), "001-one").unwrap();
     assert_eq!(detail.title, "A change");
@@ -720,6 +727,43 @@ fn a_feature_reads_as_a_story_with_its_beats_and_cast() {
         vec!["a.one", "a.two"],
         "the cast keeps the map's order, which is the order the beats walk"
     );
+    assert_eq!(detail.walkthrough.len(), 2);
+    assert_eq!(detail.walkthrough[0].node.id, "a.one");
+    assert_eq!(detail.walkthrough[0].beat.as_ref().unwrap().id, "01-one");
+    assert_eq!(
+        detail.walkthrough[0].beat.as_ref().unwrap().text.trim(),
+        "The first beat."
+    );
+    assert_eq!(detail.walkthrough[0].summary, "A subject.");
+    assert_eq!(detail.walkthrough[1].node.id, "a.two");
+    assert!(
+        detail.walkthrough[1].beat.is_none(),
+        "a beat is shown once, at its first node"
+    );
+    assert_eq!(detail.walkthrough[0].connections.len(), 1);
+    assert_eq!(detail.walkthrough[0].connections[0].from, "a.one");
+    assert_eq!(detail.walkthrough[0].connections[0].to, "a.two");
+    assert_eq!(detail.views.len(), 1);
+    assert_eq!(detail.views[0].id, "walkthrough");
+    assert_eq!(detail.views[0].ty, "walkthrough");
+}
+
+#[test]
+fn a_feature_without_a_walkthrough_view_keeps_prose_as_its_narrative() {
+    let f = Fixture::new("feature-prose");
+    f.file("src/a.rs")
+        .node("a", "domain", None)
+        .node("a.one", "module", Some("src/a.rs"));
+    f.feature(
+        "001-one",
+        "\n[[nodes]]\nid = \"a.one\"\nbeat = \"01-one\"\n",
+    );
+
+    let detail = api::feature(f.repo(), "001-one").unwrap();
+    assert!(detail.views.is_empty());
+    assert!(detail.walkthrough.is_empty());
+    assert!(!detail.story.is_empty());
+    assert_eq!(detail.beats.len(), 1);
 }
 
 /// `sight serve .` hands the loader the folder as the user typed it. The

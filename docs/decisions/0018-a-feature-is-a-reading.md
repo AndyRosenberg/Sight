@@ -28,9 +28,10 @@ weight. "About" includes containment: at level one a feature that names
 part of the cast. The frame fits the story rather than the whole drawing, so
 the reader lands on what they chose, and a pan still finds the rest.
 
-The reading pane says the feature's own prose when nothing is selected: Before,
-Pressure, Decision, Cost, then the beats in order, then the cast. Clicking a
-part of the cast is how a reader gets from the story to the code it is about.
+The reading pane opens the feature's declared walkthrough when one exists;
+otherwise it says the feature's own prose: Before, Pressure, Decision, Cost,
+then the beats in order, then the cast. Clicking a part of the cast is how a
+reader gets from the story to the code it is about. See [0021](0021-a-walkthrough-is-a-view.md).
 
 The address bar records the reading. `?feature=001-let-them-in` is part of the
 subject, so flipping is a navigation: back returns to the reading you left, and

@@ -41,6 +41,9 @@ pub struct FeatureInfo {
     pub objective: Option<String>,
     pub status: String,
     pub walk: crate::model::Walk,
+    /// The declared views let a reader choose the feature's narrative path
+    /// without fetching the whole feature first.
+    pub views: Vec<ViewInfo>,
 }
 
 /// One feature, read as a story rather than as a filter.
@@ -60,6 +63,45 @@ pub struct FeatureDetail {
     pub beats: Vec<BeatInfo>,
     /// The nodes the feature's map names, as links the pane can follow.
     pub cast: Vec<ChildRef>,
+    /// The feature's declared views, including the optional walkthrough.
+    pub views: Vec<ViewInfo>,
+    /// The declared walkthrough's reading order. Empty when the feature has
+    /// no `views/walkthrough.toml`; prose is the fallback narrative view.
+    pub walkthrough: Vec<WalkthroughStep>,
+}
+
+/// One stop in a feature's guided reading path.
+#[derive(Debug, Serialize)]
+pub struct ViewInfo {
+    pub id: String,
+    pub layer: String,
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub title: String,
+    pub source: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WalkthroughStep {
+    pub node: ChildRef,
+    pub summary: String,
+    pub anchors: Vec<AnchorRef>,
+    pub beat: Option<BeatInfo>,
+    /// Relations that touch this node, in the map's own order. Their full
+    /// stories and anchors are read only when the reader opens them.
+    pub connections: Vec<ConnectionRef>,
+}
+
+/// The part of a connection the walkthrough needs before it is opened.
+#[derive(Debug, Serialize)]
+pub struct ConnectionRef {
+    pub from: String,
+    pub to: String,
+    pub from_title: String,
+    pub to_title: String,
+    pub kind: String,
+    pub label: Option<String>,
+    pub when: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -166,7 +208,7 @@ pub struct SessionInfo {
     pub dir: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct BeatInfo {
     pub id: String,
     pub text: String,
@@ -435,6 +477,17 @@ pub fn workspace(repo: &Path) -> Result<WorkspaceInfo> {
                 objective: Some(f.objective.clone()).filter(|s| !s.is_empty()),
                 status: f.status.clone(),
                 walk: f.walk.clone(),
+                views: f
+                    .views
+                    .iter()
+                    .map(|view| ViewInfo {
+                        id: view.id.clone(),
+                        layer: view.layer.clone(),
+                        ty: view.ty.clone(),
+                        title: view.title.clone(),
+                        source: view.source.clone(),
+                    })
+                    .collect(),
             })
             .collect(),
         walk: ws.walk.clone(),
@@ -516,7 +569,7 @@ pub fn feature(repo: &Path, id: &str) -> Result<FeatureDetail> {
         .with_context(|| format!("no feature `{id}`"))?;
     let dir = ws.root.join(&feature.dir);
     let story = std::fs::read_to_string(dir.join("story.md")).unwrap_or_default();
-    let beats = feature
+    let beats: Vec<BeatInfo> = feature
         .beats
         .iter()
         .map(|beat| BeatInfo {
@@ -542,6 +595,61 @@ pub fn feature(repo: &Path, id: &str) -> Result<FeatureDetail> {
                 .collect()
         })
         .unwrap_or_default();
+    let walkthrough = if !feature.has_walkthrough() {
+        Vec::new()
+    } else {
+        feature
+            .map
+            .as_ref()
+            .map(|map| {
+                let mut seen_beats = std::collections::HashSet::new();
+                map.nodes
+                    .iter()
+                    .filter_map(|entry| {
+                        let node = ws.node(&entry.id)?;
+                        let beat = entry.beat.as_ref().and_then(|id| {
+                            if !seen_beats.insert(id.clone()) {
+                                return None;
+                            }
+                            beats.iter().find(|beat| &beat.id == id).cloned()
+                        });
+                        let connections = map
+                            .edges
+                            .iter()
+                            .filter(|edge| edge.from == node.id || edge.to == node.id)
+                            .filter_map(|edge| {
+                                let title = |id: &str| {
+                                    ws.node(id)
+                                        .map(|n| n.title.clone())
+                                        .unwrap_or_else(|| id.to_string())
+                                };
+                                Some(ConnectionRef {
+                                    from: edge.from.clone(),
+                                    to: edge.to.clone(),
+                                    from_title: title(&edge.from),
+                                    to_title: title(&edge.to),
+                                    kind: edge.kind.clone(),
+                                    label: edge.label.clone(),
+                                    when: edge.when.clone(),
+                                })
+                            })
+                            .collect();
+                        Some(WalkthroughStep {
+                            node: ChildRef {
+                                id: node.id.clone(),
+                                title: node.title.clone(),
+                                kind: node.kind.as_str().to_string(),
+                            },
+                            summary: node.summary.clone(),
+                            anchors: node.anchors.iter().map(|a| anchor_ref(&ws, a)).collect(),
+                            beat,
+                            connections,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
     Ok(FeatureDetail {
         id: feature.id.clone(),
         title: feature.title.clone(),
@@ -550,6 +658,18 @@ pub fn feature(repo: &Path, id: &str) -> Result<FeatureDetail> {
         story,
         beats,
         cast,
+        views: feature
+            .views
+            .iter()
+            .map(|view| ViewInfo {
+                id: view.id.clone(),
+                layer: view.layer.clone(),
+                ty: view.ty.clone(),
+                title: view.title.clone(),
+                source: view.source.clone(),
+            })
+            .collect(),
+        walkthrough,
     })
 }
 

@@ -15,7 +15,15 @@ use std::path::PathBuf;
 use state::Root;
 use tauri::Manager;
 
-pub fn run(start: Option<PathBuf>) {
+pub fn run(start: Option<PathBuf>, feature: Option<String>) {
+    let mut context = tauri::generate_context!();
+    if let Some(feature) = feature {
+        let query = format!("?feature={}", urlencoding::encode(&feature));
+        for window in &mut context.config_mut().app.windows {
+            window.url =
+                tauri::WebviewUrl::App(std::path::PathBuf::from(format!("index.html{query}")));
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Root::new(start))
@@ -56,7 +64,7 @@ pub fn run(start: Option<PathBuf>) {
             commands::cli_status,
             commands::install_cli,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the Sight window could not start")
         .run(|app, event| {
             // Closing the window closes the door: a socket file left behind

@@ -85,7 +85,7 @@ fn main() {
         "show" => show(&root, id.as_deref()),
         "serve" => serve::run(root, flags.port.unwrap_or(7878)),
         "init" => init(&root),
-        "app" => app(root),
+        "app" => app(root, &flags),
         "install" => install(&flags),
         "brief" => brief(&root, flags.feature.clone()),
         "new" => new(&root, &flags),
@@ -118,7 +118,7 @@ fn help() {
   sight show <id>                 one node, its anchors, and its story
   sight serve [--port 7878]       the same core over HTTP, for the frontend
   sight init [path]               write the smallest bundle that opens
-  sight app [path]                open the desktop window on a bundle
+  sight app [path] [--feature ID] open the desktop window on a bundle or feature
   sight brief [--feature ID]      Markdown for a coding agent
   sight new feature <slug>        scaffold a feature folder
   sight install [--print]         put this command on the path
@@ -150,7 +150,19 @@ fn init(root: &Path) -> Result<()> {
 
 /// The window is a separate binary. Launching it from here keeps `sight`
 /// the one command a person has to remember.
-fn app(root: PathBuf) -> Result<()> {
+fn app(root: PathBuf, flags: &Flags) -> Result<()> {
+    if !root.exists() {
+        anyhow::bail!(
+            "no workspace.toml in {} or {}/.sight",
+            root.display(),
+            root.display()
+        );
+    }
+    if let Some(feature) = &flags.feature {
+        let ws = sight_core::open(&root)?;
+        ws.feature(feature)
+            .with_context(|| format!("no feature `{feature}`"))?;
+    }
     // `current_exe` reports the path that was typed, not where a symlink
     // points. An installed `sight` lives on the path and links into the app
     // bundle, so without this the window is looked for beside the link — in
@@ -169,8 +181,14 @@ fn app(root: PathBuf) -> Result<()> {
         "sight-app is missing beside `sight`; run `sight install` again, or reinstall Sight"
     };
     let bin = candidates.iter().find(|p| p.is_file()).context(hint)?;
-    let status = std::process::Command::new(bin)
-        .arg(root)
+    let mut command = std::process::Command::new(bin);
+    command.arg(root);
+    if let Some(feature) = &flags.feature {
+        // The window reads the same feature id from its initial URL. The
+        // frontend chooses the declared walkthrough when one exists.
+        command.arg("--feature").arg(feature);
+    }
+    let status = command
         .status()
         .with_context(|| format!("cannot run {}", bin.display()))?;
     std::process::exit(status.code().unwrap_or(0));

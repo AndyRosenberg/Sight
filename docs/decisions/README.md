@@ -22,3 +22,4 @@ Short records of choices that constrain the product. Each one names the context,
 - [0018 — A feature is a reading, not a filter](0018-a-feature-is-a-reading.md)
 - [0019 — The flow is a nesting, not a scatter](0019-the-flow-is-a-nesting.md) — supersedes the ranking in 0017; superseded by 0020
 - [0020 — The flow is a flowchart](0020-the-flow-is-a-flowchart.md) — supersedes 0012 and 0019, and removes the second view
+- [0021 — A walkthrough is an opt-in narrative view](0021-a-walkthrough-is-a-view.md)

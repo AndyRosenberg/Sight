@@ -56,10 +56,26 @@ The direction follows the Language Server Protocol's socket transport: the long-
 | `edge.added` / `edge.changed` / `edge.removed` | A map changed. |
 | `feature.updated` | Status, objective, base, or head changed. |
 | `story.updated` | A story or beat changed. |
+| `walkthrough.updated` | A declared walkthrough's map, beats, or anchors changed. |
 | `anchor.resolved` / `anchor.broken` | An anchor moved or stopped resolving. |
 | `check.completed` | Validation finished. Carries counts, not the full report. |
 | `decision.requested` / `decision.resolved` | A decision opened or closed. |
 | `agent.note` | A short status line for the activity strip. |
+
+For a walkthrough, the subject is `feature:<feature-id>` and the payload names
+the changed file when one is known:
+
+```bash
+sight emit walkthrough.updated --subject feature:001-let-them-in \
+  --path .sight/features/001-let-them-in/map.toml
+```
+
+The event does not carry the walkthrough. The reader refetches the feature and
+opens its declared walkthrough, even when another feature or node was already
+selected. This is the agent's explicit request to show that reading. Ordinary
+feature events still do not steal the reader's place. A feature without a
+declared `views/walkthrough.toml` has no walkthrough to open. To open the same
+reading without an event, use `sight app <repo> --feature <feature-id>`.
 
 Events are coalesced at the reader. A burst of writes becomes one refetch of the affected resources.
 
