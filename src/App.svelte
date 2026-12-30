@@ -34,7 +34,7 @@
   let view = $state<View>("flow");
   /** Width of the reading pane. Remembered, because a reader's preference
    *  about how much code they want to see does not change between visits. */
-  let paneWidth = $state(440);
+  let paneWidth = $state(800);
   /** True while the splitter is held, so the whole window can stop
    *  selecting text: a drag that highlights half the map is not a resize. */
   let dragging = $state(false);
@@ -142,17 +142,26 @@
       direction = start.direction;
       feature = start.feature;
 
-      info = await api.workspace();
+      const workspace = await api.workspace();
       if (start.feature && !location.search.includes("pane=")) {
-        const requested = info.features.find((item) => item.id === start.feature);
+        const requested = workspace.features.find((item) => item.id === start.feature);
         // A feature URL names the reading, not a hidden tab. Its declared
         // walkthrough is the default narrative; prose remains the fallback.
-        start.pane = requested?.views.some(
+        const walkthrough = requested?.views.some(
           (view) => view.layer === "narrative" && view.type === "walkthrough",
-        )
-          ? "walkthrough"
-          : "story";
+        );
+        start.pane = walkthrough ? "walkthrough" : "story";
         pane = start.pane;
+        // Opening a feature with a walkthrough starts at its first step, so
+        // the first map fitted is the feature's own level rather than the
+        // whole system one level up. Otherwise the map is fitted twice on
+        // the way in and the first card lands wherever the second fit leaves
+        // it.
+        if (walkthrough && !start.node) {
+          const detail = await api.feature(start.feature).catch(() => null);
+          const first = detail?.walkthrough?.[0]?.node.id;
+          if (first) start.node = first;
+        }
       }
       rows = await api.levels();
       sessions = await api.sessions().catch(() => []);
@@ -162,6 +171,12 @@
         sessions.find((s) => s.status === "active")?.id ??
         sessions[sessions.length - 1]?.id ??
         null;
+      // Apply the start before the first read: a link to a node raises the
+      // level to where the node is drawn, and one read at that level is the
+      // whole of what the window needs. `info` is set last so the slice
+      // effect does not fetch the level above on the way in.
+      if (start.node) await apply(start, false);
+      info = workspace;
       await reload();
 
       if (start.edge) {
@@ -170,7 +185,6 @@
         edgeKey = start.edge;
         await readEdge(start.edge, false);
       }
-      if (start.node) await apply(start, false);
     } catch (e) {
       // A folder with no bundle is not a failure, it is the first screen.
       // The desktop app can open another folder from here; a browser tab
@@ -798,7 +812,7 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
         aria-valuenow={Math.round(paneWidth)}
         tabindex="0"
         onpointerdown={startDrag}
-        ondblclick={() => setPaneWidth(440)}
+        ondblclick={() => setPaneWidth(800)}
         onkeydown={(e) => {
           if (e.key === "ArrowLeft") setPaneWidth(paneWidth + 40);
           else if (e.key === "ArrowRight") setPaneWidth(paneWidth - 40);
@@ -1210,7 +1224,9 @@ nodes/&lt;domain&gt;/map.toml         edges between its children</pre>
     flex: none;
     border-left: 1px solid var(--line);
     background: var(--paper);
+    min-width: 0;
     min-height: 0;
+    overflow: hidden;
   }
 
   .ptabs {

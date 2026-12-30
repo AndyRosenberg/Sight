@@ -2833,7 +2833,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sight-app"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -2847,7 +2847,7 @@ dependencies = [
 
 [[package]]
 name = "sight-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "sight-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "interprocess",

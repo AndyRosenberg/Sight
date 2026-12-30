@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Slice, SliceEdge, SliceNode } from "../bridge";
 
   let {
@@ -27,17 +27,24 @@
     frame: { x: number; y: number; w: number; h: number };
   }
 
-  let width = $state(800);
-  let height = $state(600);
+  let width = $state(0);
+  let height = $state(0);
   let scale = $state(1);
   let tx = $state(0);
   let ty = $state(0);
   let hovered = $state<string | null>(null);
-  /** The slice the camera was last framed for, so a resize snaps and a new
-   *  place glides. Deliberately not reactive: the effect that reads it also
-   *  writes it, and a reactive read would re-run the effect, which would snap
-   *  the glide it had just started. */
-  let framed: Slice | null = null;
+  /** True once the camera has fitted a measured canvas. That fit is the one
+   *  automatic zoom choice: afterwards moving to another map keeps the
+   *  reader's zoom and only pans. */
+  let fitted = false;
+  /** A refetch of the same map is not a new place. Keep the camera still. */
+  let cameraKey = "";
+  let cameraFrame: Camera["frame"] | null = null;
+  /** The camera the reader is being taken to. A move in flight animates
+   *  toward this; reveal reads this rather than the drawn scale and offset,
+   *  or a click during a glide would compute its destination from a
+   *  half-finished camera. */
+  let committed: Camera | null = null;
   /** A camera move in flight, cancelled by any pan or wheel. */
   let anim: number | null = null;
   /** Where that move is going, so a second request for the same place does
@@ -157,7 +164,7 @@
    * reader is here, and the rest of the system is context around them, so
    * the frame holds the story and the pale boxes stay one pan away.
    */
-  function fitCamera(): Camera | null {
+  function fitCamera(zoom?: number): Camera | null {
     let on = data.nodes.filter((n) => n.distance !== null);
     if (on.some((n) => !n.in_feature)) {
       const story = on.filter((n) => n.in_feature);
@@ -202,14 +209,19 @@
     // decoration. A level too big for the pane is read by panning, which is
     // why the frame then starts at the top and centred — the story starts at
     // the top, and a reader who pans left and right stays on the chain.
-    const k = Math.max(0.62, Math.min(r.w / b.w, r.h / b.h, 1.3));
+    const k = zoom ?? Math.max(0.62, Math.min(r.w / b.w, r.h / b.h, 1.3));
     // Centre it, whether it fits or not: a story that starts off the left
     // edge of the pane looks like a picture that broke, and the middle of a
     // chain is a better place to start a pan from than its corner.
     const x = r.pad + (r.w - b.w * k) / 2 - b.x * k;
     // Short enough to fit: centre it. Longer: start at the top, where the
-    // story starts.
-    const y = b.h * k <= r.h ? r.top + (r.h - b.h * k) / 2 - b.y * k : r.top - b.y * k;
+    // story starts. Leave room for the selection reveal's edge margin; if
+    // the first box sits flush against the top, revealCamera would centre it
+    // and push the whole reading down before the reader has done anything.
+    const y =
+      b.h * k <= r.h
+        ? r.top + (r.h - b.h * k) / 2 - b.y * k
+        : r.top + 32 - b.y * k;
     return { k, x, y, frame: b };
   }
 
@@ -289,6 +301,7 @@
    * cancels the move: the reader's hand outranks the animation.
    */
   function setCamera(c: Camera, animate: boolean) {
+    committed = c;
     // A camera already on its way to this place stays on its way. Measuring a
     // caption moves a wire, which asks for the frame again a frame later; a
     // second call that snapped to the same numbers would cut the glide short
@@ -332,28 +345,45 @@
   }
 
   $effect(() => {
-    // Reading these registers the dependency; frame on any change of shape,
-    // including a flip to another story, which moves no box and adds none.
-    void data;
-    void data.level;
-    void data.nodes.length;
-    void data.origin;
-    void data.direction;
+    // These are the only reactive inputs. Camera state is read inside
+    // `untrack`, so a pan or wheel cannot make this effect fit the map again.
+    const slice = data;
+    void slice.level;
+    void slice.nodes.length;
+    void slice.origin;
+    void slice.direction;
+    const id = selected;
     void width;
     void height;
     void legend;
-    // A selection is a place too. The frame is the overview, so it is asked
-    // for first; the selection then only moves the camera when the frame
-    // left that box outside it.
-    const id = selected;
-    const c = fitCamera();
-    if (!c) return;
-    const n = id ? byId.get(id) : null;
-    const next = n ? revealCamera(c, n) : c;
-    // A new slice is a new place, so it is worth following with the eye. A
-    // resize is not.
-    setCamera(next, data !== framed && framed !== null);
-    framed = data;
+    untrack(() => {
+      const key = `${slice.level}:${slice.origin ?? ""}:${slice.direction}:${slice.nodes.length}`;
+      const newMap = key !== cameraKey;
+      if (newMap) {
+        // The first map chooses a readable fit once the canvas has a real
+        // size. Every later map keeps that zoom, including a level change:
+        // the cards never change size under a reader who is only moving.
+        if (!fitted && (width < 100 || height < 100 || legend <= 0)) return;
+        const c = fitCamera(fitted && committed ? committed.k : undefined);
+        if (!c) return;
+        const n = id ? byId.get(id) : null;
+        // Reveal from the fit itself, never from a glide's midpoint: the
+        // selection can arrive while the first fit is still animating.
+        const target = n ? revealCamera(c, n) : c;
+        setCamera(target, fitted);
+        fitted = true;
+        cameraKey = key;
+        cameraFrame = c.frame;
+        return;
+      }
+      // A resize or a selection changes where we look, never how large the
+      // cards are. Reveal from the camera we are heading to.
+      const n = id ? byId.get(id) : null;
+      if (n && committed) {
+        const target = revealCamera(committed, n);
+        if (!near(target, committed)) setCamera(target, true);
+      }
+    });
   });
 
   $effect(() => {
@@ -414,12 +444,16 @@
     tx = event.offsetX - px * next;
     ty = event.offsetY - py * next;
     scale = next;
+    committed = { k: next, x: tx, y: ty, frame: cameraFrame ?? data.bounds };
   }
 
   let start = { x: 0, y: 0, tx: 0, ty: 0 };
   function ondown(event: PointerEvent) {
     if (event.button !== 0) return;
     stop();
+    // The reader's hand takes the camera as it is drawn, so a cancelled
+    // glide does not leave the committed camera somewhere else.
+    committed = { k: scale, x: tx, y: ty, frame: cameraFrame ?? data.bounds };
     dragging = true;
     start = { x: event.clientX, y: event.clientY, tx, ty };
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
@@ -428,6 +462,7 @@
     if (!dragging) return;
     tx = start.tx + (event.clientX - start.x);
     ty = start.ty + (event.clientY - start.y);
+    committed = { k: scale, x: tx, y: ty, frame: cameraFrame ?? data.bounds };
   }
   function onup() {
     dragging = false;

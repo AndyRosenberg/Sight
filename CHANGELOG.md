@@ -2,6 +2,29 @@
 
 The version follows the format, not the app. See [docs/release.md](docs/release.md).
 
+## 0.3.1
+
+The format is the same. The camera keeps its promise.
+
+**A feature opens at its first step.** `sight app <repo> --feature <id>` and a
+`pane=walkthrough` link now start a declared walkthrough at step one, and the
+level is raised before the first read. One slice is fetched instead of two, and
+the first card lands where the second fit used to leave it: near the top of the
+pane, where the reading starts.
+
+**The zoom is chosen once.** A selection arriving while the first fit was still
+gliding used to compute its reveal from a half-finished camera, re-centring the
+card at the old scale. That was the pinch-shrink that followed a click, and the
+reason the first card sat low in the pane. A reveal now reads the camera the
+reader is being taken to, never the one on screen mid-tween. The first fit is
+the only automatic zoom change; afterwards a new map, a level change, a resize,
+or a selection keeps that scale and only pans. A wheel or drag sets the scale
+the rest of the window keeps.
+
+**The reading pane is wider by default.** 800 points instead of 440, matching
+the reference layout. A saved resize still wins, and a double-click on the
+splitter resets to 800.
+
 ## 0.3.0
 
 The format is the same. The window has a camera, and it has ears.
